@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MemeScope — Analisis Meme Coin Real-time</title>
+<meta name="description" content="Radar meme coin real-time multi-chain: scanner, skor AI-free yang transparan, analisis teknikal, order flow, keamanan kontrak, Monte Carlo, watchlist dan alert.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23ff5a36'/%3E%3Cpath d='M7 19l5-6 4 4 4-7 5 9' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="logo" href="#radar"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#ff5a36"/><path d="M7 19l5-6 4 4 4-7 5 9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Meme<b>Scope</b></a>
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" placeholder="Cari token, simbol atau alamat kontrak…" autocomplete="off" aria-label="Cari token">
+      <kbd>Ctrl K</kbd>
+      <div class="sres" id="sres" role="listbox"></div>
+    </div>
+    <div class="live"><span class="dot" id="dot"></span><span class="t" id="liveTxt">Menghubungkan…</span></div>
+    <label class="hide-m"><select id="interval" aria-label="Interval refresh"><option value="8">Refresh 8 dtk</option><option value="15" selected>Refresh 15 dtk</option><option value="30">Refresh 30 dtk</option><option value="60">Refresh 60 dtk</option></select></label>
+    <button class="btn" id="notifBtn" title="Aktifkan notifikasi browser">🔔 Notifikasi</button>
+  </div>
+  <div class="ticker"><div class="track" id="ticker"></div></div>
+  <nav class="tabs" id="tabs">
+    <a href="#radar" data-v="radar">Radar</a>
+    <a href="#heatmap" data-v="heatmap">Heatmap</a>
+    <a href="#signals" data-v="signals">Sinyal<span class="c" id="sigCount">0</span></a>
+    <a href="#watch" data-v="watch">Watchlist<span class="c" id="watchCount">0</span></a>
+    <a href="#alerts" data-v="alerts">Alert<span class="c" id="alertCount">0</span></a>
+    <a href="#token" data-v="token" id="tokenTab" hidden>Token</a>
+    <a href="#method" data-v="method">Metodologi</a>
+  </nav>
+</header>
+
+<main>
+  <!-- RADAR -->
+  <section class="view" id="v-radar">
+    <h1 id="radarTitle">Radar meme coin, diperbarui setiap 15 detik</h1>
+    <p class="lead">Ratusan token dari pair baru, trending, dan yang sedang di-boost di Solana, Base, BSC dan Ethereum — dinilai otomatis dengan skor momentum, likuiditas, hype dan risiko.</p>
+    <div class="kpis" id="kpis"></div>
+    <div class="radar">
+      <div class="panel">
+        <div class="ph">
+          <div class="chips" id="chainChips"></div>
+          <div class="filters">
+            <div class="chips" id="srcChips"></div>
+            <label>Likuiditas min <select id="fLiq"><option value="0">Semua</option><option value="5000">$5K</option><option value="20000" selected>$20K</option><option value="100000">$100K</option><option value="500000">$500K</option></select></label>
+            <label>Umur <select id="fAge"><option value="0">Semua</option><option value="1">&lt; 1 jam</option><option value="6">&lt; 6 jam</option><option value="24">&lt; 24 jam</option><option value="168">&lt; 7 hari</option></select></label>
+            <label>Urut <select id="fSort"><option value="total">Skor</option><option value="age">Termuda</option><option value="h1">Naik 1j</option><option value="vol">Volume</option><option value="mom">Momentum</option></select></label>
+            <label>Sinyal <select id="fSig"><option value="">Semua</option><option value="sbuy">Strong Buy</option><option value="buy">Buy+</option><option value="safe">Risiko rendah</option></select></label>
+          </div>
+        </div>
+        <div class="tbl"><table id="radarT"><thead><tr>
+          <th data-k="sym">Token</th><th data-k="price">Harga</th><th data-k="m5">5m</th><th data-k="h1">1j</th><th data-k="h6" class="h6">6j</th><th data-k="h24">24j</th>
+          <th data-k="vol">Volume 24j</th><th data-k="liq">Likuiditas</th><th data-k="mc" class="h6">Mkt cap</th><th data-k="bs">Beli/Jual 1j</th><th data-k="mom">Momentum</th><th data-k="risk">Risiko</th><th data-k="total" class="s">Skor</th><th data-k="sig">Sinyal</th><th></th>
+        </tr></thead><tbody id="radarB"></tbody></table></div>
+      </div>
+      <aside class="panel">
+        <div class="ph"><h2>Sinyal langsung</h2><small class="mute" id="feedInfo">Menunggu data…</small></div>
+        <div class="feed" id="feedMini"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- HEATMAP -->
+  <section class="view" id="v-heatmap">
+    <h1>Heatmap: ke mana uang meme mengalir</h1>
+    <p class="lead">Luas kotak = volume 24 jam, warna = perubahan harga. Klik kotak untuk analisis lengkap.</p>
+    <div class="panel"><div class="ph"><div class="tfs" id="heatTf"></div><small class="mute">Top 60 berdasarkan volume dari token di radar</small></div><div class="heat" id="heat"></div></div>
+  </section>
+
+  <!-- SIGNALS -->
+  <section class="view" id="v-signals">
+    <h1>Sinyal otomatis</h1>
+    <p class="lead">Deteksi lonjakan volume, breakout harga, pair baru dengan likuiditas, perubahan tekanan beli, dan token yang melewati ambang skor — dari setiap putaran refresh.</p>
+    <div class="panel"><div class="ph"><div class="chips" id="sigChips"></div><button class="btn" id="clearSig">Bersihkan</button></div><div class="feed" id="feedFull" style="max-height:none"></div></div>
+  </section>
+
+  <!-- WATCHLIST -->
+  <section class="view" id="v-watch">
+    <h1>Watchlist</h1>
+    <p class="lead">Token yang Anda tandai bintang. Disimpan di browser ini dan dipantau terus walau tidak lagi trending.</p>
+    <div class="panel"><div class="tbl" style="margin-top:0;border-top:0"><table><thead><tr><th>Token</th><th>Harga</th><th>5m</th><th>1j</th><th>24j</th><th>Volume 24j</th><th>Likuiditas</th><th>Skor</th><th>Sinyal</th><th></th></tr></thead><tbody id="watchB"></tbody></table></div></div>
+  </section>
+
+  <!-- ALERTS -->
+  <section class="view" id="v-alerts">
+    <h1>Alert harga &amp; sinyal</h1>
+    <p class="lead">Dapatkan notifikasi browser + bunyi saat kondisi terpenuhi. Alert dicek setiap putaran refresh selama tab ini terbuka.</p>
+    <div class="panel" style="margin-bottom:14px">
+      <form class="form" id="alertForm">
+        <label>Token<select id="aTok" required></select></label>
+        <label>Kondisi<select id="aType"><option value="above">Harga di atas ($)</option><option value="below">Harga di bawah ($)</option><option value="pc5">Naik 5m lebih dari (%)</option><option value="dn5">Turun 5m lebih dari (%)</option><option value="score">Skor di atas</option><option value="vol5">Volume 5m di atas ($)</option></select></label>
+        <label>Nilai<input id="aVal" type="number" step="any" required></label>
+        <button class="btn acc" type="submit">Tambah alert</button>
+      </form>
+      <p class="note">Token di daftar berasal dari watchlist dan radar. Tandai bintang dulu agar token tetap dipantau.</p>
+    </div>
+    <div class="panel"><table><thead><tr><th>Token</th><th>Kondisi</th><th>Status</th><th></th></tr></thead><tbody id="alertB"></tbody></table></div>
+  </section>
+
+  <!-- TOKEN -->
+  <section class="view" id="v-token"><div id="tokenRoot"></div></section>
+
+  <!-- METHOD -->
+  <section class="view" id="v-method">
+    <h1>Metodologi: semua metode, terbuka</h1>
+    <p class="lead">Setiap angka bisa ditelusuri. Tidak ada kotak hitam — berikut cara MemeScope menilai token.</p>
+    <div class="method" id="methodBox"></div>
+  </section>
+</main>
+<footer>Data: DexScreener · GeckoTerminal · RugCheck · Honeypot.is · Binance. Bukan nasihat keuangan — meme coin sangat berisiko, lakukan riset sendiri (DYOR).</footer>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script src="js/indicators.js"></script>
+<script src="js/api.js"></script>
+<script src="js/analysis.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
