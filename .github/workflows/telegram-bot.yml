@@ -1,0 +1,37 @@
+name: MemeScope Telegram bot
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'   # GitHub runs this roughly every 5–15 minutes
+  workflow_dispatch: {}
+
+concurrency:
+  group: memescope-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Restore bot memory
+        uses: actions/cache/restore@v4
+        with:
+          path: bot/state.json
+          key: bot-state-${{ github.run_id }}
+          restore-keys: bot-state-
+      - name: Scan and send alerts
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node bot/bot.js
+      - name: Save bot memory
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: bot/state.json
+          key: bot-state-${{ github.run_id }}

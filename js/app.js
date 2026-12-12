@@ -35,8 +35,10 @@ const S = {
   chain: store.get('chain', 'all'), src: 'all', sort: { k: 'total', d: -1 },
   seeds: new Map(), rows: new Map(), feed: [], lastSig: {}, first: true,
   watch: store.get('watch', []), alerts: store.get('alerts', []), heatTf: 'h1', sigF: 'all',
-  interval: +store.get('interval', 15), token: null, pairTimer: null, discTimer: null
+  interval: +store.get('interval', 15), token: null, pairTimer: null, discTimer: null,
+  smart: store.get('smart', {}), smartSeen: {}, smartIdx: 0, smartStats: { scanned: 0, learned: 0, last: null }, smartBuys: []
 };
+const APP = location.href.split('#')[0];
 $('#interval').value = S.interval;
 const keyOf = (chain, addr) => chain + ':' + (chain === 'solana' ? addr : addr.toLowerCase());
 
@@ -97,8 +99,9 @@ function upsert(k, p, sec, tech) {
 }
 
 /* ───────── signal detection ───────── */
-function pushSig(row, type, ic, title, detail) {
-  const id = row.k + type; if (Date.now() - (S.lastSig[id] || 0) < 9e5) return; S.lastSig[id] = Date.now();
+function pushSig(row, type, ic, title, detail, force) {
+  const id = row.k + type; if (!force && Date.now() - (S.lastSig[id] || 0) < 9e5) return; S.lastSig[id] = Date.now();
+  tgSig(row, type, title, detail);
   S.feed.unshift({ k: row.k, chain: row.chain, pair: row.pair.pairAddress, sym: row.pair.baseToken.symbol, img: row.pair.info?.imageUrl, type, ic, title, detail, t: Date.now() });
   S.feed.length = Math.min(S.feed.length, 200);
   if (S.watch.some(w => keyOf(w.chain, w.addr) === row.k) && !S.first) notify(`${row.pair.baseToken.symbol}: ${title}`, detail);
@@ -117,11 +120,79 @@ function detect(prev, r) {
     if (prev.sc.risk < 80 && r.sc.risk >= 80) pushSig(r, 'risk', '!', 'Risiko melonjak ke zona bahaya', r.sc.why.filter(w => w[0] === 'bad').map(w => w[1]).slice(0, 2).join(' · '));
   }
 }
-const SIGTYPE = { all: 'Semua', score: 'Skor', vol: 'Volume', new: 'Pair baru', buy: 'Tekanan beli', pump: 'Breakout', dump: 'Dump', risk: 'Risiko' };
-const icCls = t => ({ score: 'hot', vol: 'hot', new: 'new', buy: 'up', pump: 'up', dump: 'dn', risk: 'dn' }[t]);
+const TGI = { score: '⭐', vol: '⚡', new: '🆕', buy: '🟢', pump: '🚀', dump: '🔻', risk: '⚠️', smart: '🧠', alert: '🔔' };
+function tgMsg(row, icon, title, detail) {
+  const p = row.pair, sc = row.sc;
+  return `${icon} <b>${esc(p.baseToken.symbol)}</b> · ${esc(p.chainId)}\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(p.priceUsd)} · 5m ${n(p.priceChange?.m5).toFixed(1)}% · 1j ${n(p.priceChange?.h1).toFixed(1)}%\n💧 Liq ${fmtU(p.liquidity?.usd)} · MC ${fmtU(p.marketCap || p.fdv)} · Vol 24j ${fmtU(p.volume?.h24)}\n📊 Skor ${sc.total} (${sc.sig[0]}) · Risiko ${sc.risk}\n<code>${esc(p.baseToken.address)}</code>\n<a href="${esc(APP)}#token/${esc(p.chainId)}/${esc(p.pairAddress)}">Analisis MemeScope</a> · <a href="${esc(p.url)}">DexScreener</a>`;
+}
+function tgSig(row, type, title, detail) {
+  if (!TG.ready() || (S.first && type !== 'smart') || !TG.cfg.types[type]) return;
+  if (TG.cfg.watchOnly && type !== 'smart' && !isWatched(row.k)) return;
+  TG.send(tgMsg(row, TGI[type] || '📈', title, detail));
+}
+const SIGTYPE = { all: 'Semua', score: 'Skor', vol: 'Volume', new: 'Pair baru', buy: 'Tekanan beli', pump: 'Breakout', dump: 'Dump', risk: 'Risiko', smart: 'Smart money' };
+const icCls = t => ({ score: 'hot', vol: 'hot', new: 'new', buy: 'up', pump: 'up', dump: 'dn', risk: 'dn', smart: 'smart' }[t]);
 function feedHTML(list) {
   if (!list.length) return `<div class="empty">Belum ada sinyal. Radar sedang memantau ${S.rows.size} token…</div>`;
   return list.map(e => `<div class="ev" data-go="${esc(e.chain)}/${esc(e.pair)}" role="button" tabindex="0"><span class="ic ${icCls(e.type)}">${e.ic}</span><p><b>${esc(e.sym)}</b> <span class="ch">${esc(e.chain)}</span> ${esc(e.title)}<span class="d">${esc(e.detail)}</span></p><time data-t="${e.t}">${ago(e.t)}</time></div>`).join('');
+}
+
+/* ───────── smart money ───────── */
+const priceOf = t => n(t.kind === 'buy' ? t.price_to_in_usd : t.price_from_in_usd);
+function processTrades(r, tr) {
+  if (!r || !tr?.length) return [];
+  const price = n(r.pair.priceUsd), ws = SM.wallets(tr, price, r.sc.m.liq);
+  const buys = SM.smartBuys(S.smart, tr, S.smartSeen);
+  const minP = Math.min(...tr.map(priceOf).filter(x => x > 0));
+  const added = SM.learn(S.smart, { chain: r.chain, pair: r.pair.pairAddress, sym: r.pair.baseToken.symbol }, ws, minP, price);
+  S.smartStats.scanned++; S.smartStats.learned += added; S.smartStats.last = { sym: r.pair.baseToken.symbol, t: Date.now() };
+  if (buys.length) {
+    const tot = buys.reduce((a, b) => a + b.usd, 0);
+    buys.forEach(b => S.smartBuys.unshift({ ...b, sym: r.pair.baseToken.symbol, chain: r.chain, pair: r.pair.pairAddress, img: r.pair.info?.imageUrl }));
+    S.smartBuys.length = Math.min(S.smartBuys.length, 200);
+    const who = [...new Set(buys.map(b => b.wallet.addr))].slice(0, 3).map(a => `${short(a)} (${S.smart[a].wins.length} menang${S.smart[a].manual ? ', dilacak' : ''})`).join(', ');
+    pushSig(r, 'smart', '$', `Smart money masuk: ${buys.length} pembelian, total ${fmtU(tot)}`, who, true);
+  }
+  if (added || buys.length) { SM.prune(S.smart); store.set('smart', S.smart); }
+  return ws;
+}
+async function smartScan() {
+  if (document.hidden) return;
+  const hot = [...S.rows.values()].filter(r => API.GT_NET[r.chain] && r.sc.m.liq >= 15000 && r.sc.m.ageH != null && r.sc.m.ageH < 72 && (n(r.pair.priceChange?.h6) >= 40 || n(r.pair.priceChange?.h24) >= 80 || n(r.pair.priceChange?.h1) >= 20)).sort((a, b) => b.sc.total - a.sc.total).slice(0, 25);
+  const watched = [...S.rows.values()].filter(r => isWatched(r.k) && API.GT_NET[r.chain]);
+  const list = [...new Set([...watched, ...hot])]; if (!list.length) return;
+  const r = list[S.smartIdx++ % list.length];
+  try { processTrades(r, await API.trades(r.chain, r.pair.pairAddress)); } catch { }
+  const old = Date.now() - 36e5; for (const k in S.smartSeen) if (S.smartSeen[k] < old) delete S.smartSeen[k];
+  if (curView() === 'smart') renderSmart(); else $('#smartCount').textContent = Object.values(S.smart).filter(SM.isSmart).length;
+}
+const LBL = { bot: 'Bot/sniper', whale: 'Paus', winner: 'Untung ≥2×', accum: 'Akumulasi', dist: 'Distribusi', smart: 'Smart money' };
+function renderSmart() {
+  const all = Object.values(S.smart), smart = all.filter(SM.isSmart), day = Date.now() - 864e5;
+  $('#smartCount').textContent = smart.length;
+  const k = [['Wallet dipelajari', all.length, `${S.smartStats.scanned} pool dipindai sesi ini`], ['Smart money aktif', smart.length, '≥2 kemenangan, ROI ≥5×, atau dilacak'], ['Dilacak manual', all.filter(s => s.manual).length, 'wallet pilihan Anda'], ['Pembelian smart 24j', S.smartBuys.filter(b => b.ts > day).length, fmtU(S.smartBuys.filter(b => b.ts > day).reduce((a, b) => a + b.usd, 0))]];
+  $('#smartKpis').innerHTML = k.map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('#smartScan').textContent = S.smartStats.last ? `terakhir memindai ${S.smartStats.last.sym}, ${ago(S.smartStats.last.t)} lalu` : 'menunggu token pump…';
+  const list = all.sort((a, b) => SM.score(b) - SM.score(a)).slice(0, 150);
+  $('#smartB').innerHTML = list.length ? list.map(s => {
+    const sc = SM.score(s), avg = s.wins.length ? s.wins.reduce((a, w) => a + w.roi, 0) / s.wins.length : 0, ex = EXPL[s.chain], last = s.wins.at(-1)?.t || s.first;
+    return `<tr><td style="font-family:var(--mono)">${ex ? `<a href="${ex}/${s.chain === 'solana' ? 'account' : 'address'}/${esc(s.addr)}" target="_blank" rel="noopener">${short(s.addr)}</a>` : short(s.addr)} <span class="ch">${esc(s.chain)}</span>${SM.isSmart(s) ? '<span class="lb smart">SMART</span>' : ''}</td><td>${sbar(sc, colorFor(sc))}</td><td>${s.wins.length}</td><td class="up">${s.wins.length ? '+' + (avg * 100).toFixed(0) + '%' : '—'}</td><td style="font-family:var(--sans);white-space:normal;max-width:260px">${s.wins.slice(-5).map(w => `<span class="lb winner">${esc(w.sym)} ${(w.roi + 1).toFixed(1)}×</span>`).join('') || '<span class="mute">dilacak manual</span>'}</td><td>${ago(last)}</td><td><button class="btn" data-track="${esc(s.addr)}">${s.manual ? 'Berhenti lacak' : 'Lacak'}</button> <button class="btn" data-wdel="${esc(s.addr)}" aria-label="Hapus">✕</button></td></tr>`;
+  }).join('') : '<tr><td colspan="7" class="empty">Belum ada wallet. Mesin belajar dari token yang pump (≥1.8× dalam 24 jam). Biarkan tab terbuka beberapa menit, atau lacak wallet manual.</td></tr>';
+  $('#smartFeed').innerHTML = S.smartBuys.length ? S.smartBuys.slice(0, 60).map(b => `<div class="ev" data-go="${esc(b.chain)}/${esc(b.pair)}" role="button" tabindex="0"><span class="ic smart">$</span><p><b>${esc(b.sym)}</b> <span class="ch">${esc(b.chain)}</span> dibeli ${fmtU(b.usd)}<span class="d">${short(b.wallet.addr)} · ${b.wallet.wins.length} kemenangan${b.wallet.manual ? ' · dilacak' : ''}</span></p><time data-t="${b.ts}">${ago(b.ts)}</time></div>`).join('') : '<div class="empty">Belum ada pembelian dari wallet pintar dalam sesi ini.</div>';
+}
+function renderWallets(ws) {
+  const box = $('#walletBox'); if (!box) return;
+  if (!ws.length) { box.innerHTML = '<div class="empty">Belum ada transaksi.</div>'; return; }
+  const vol = ws.reduce((a, w) => a + w.buyUsd + w.sellUsd, 0) || 1, cnt = l => ws.filter(w => w.labels.includes(l));
+  const bots = cnt('bot'), smart = ws.filter(w => SM.isSmart(S.smart[w.addr]));
+  const sum = [['Bot/sniper', bots.length, (bots.reduce((a, w) => a + w.buyUsd + w.sellUsd, 0) / vol * 100).toFixed(0) + '% volume'], ['Paus', cnt('whale').length, 'wallet volume besar'], ['Untung ≥2×', cnt('winner').length, 'di jendela trade ini'], ['Smart money', smart.length, smart.length ? fmtU(smart.reduce((a, w) => a + w.buyUsd, 0)) + ' dibeli' : 'tidak terdeteksi'], ['Akumulasi', cnt('accum').length, 'hanya membeli'], ['Distribusi', cnt('dist').length, 'menjual >70%']];
+  const ex = EXPL[S.token.chain];
+  box.innerHTML = `<dl class="kv" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">${sum.map(([a, b, c]) => `<div><dt>${a}</dt><dd>${b} <small class="mute" style="font-weight:400">${c}</small></dd></div>`).join('')}</dl>
+  <div class="tbl" style="margin:12px -16px -16px"><table class="wl"><thead><tr><th>Wallet</th><th>Label</th><th>Beli</th><th>Jual</th><th>PnL est.</th><th>ROI</th><th>Trade</th><th></th></tr></thead><tbody>${ws.slice(0, 20).map(w => {
+    const sm = SM.isSmart(S.smart[w.addr]), L = (sm ? ['smart'] : []).concat(w.labels);
+    return `<tr><td>${ex ? `<a href="${ex}/${S.token.chain === 'solana' ? 'account' : 'address'}/${esc(w.addr)}" target="_blank" rel="noopener">${short(w.addr)}</a>` : short(w.addr)}</td><td style="text-align:left">${L.map(l => `<span class="lb ${l}">${LBL[l]}</span>`).join('')}</td><td class="up">${fmtU(w.buyUsd)}</td><td class="dn">${fmtU(w.sellUsd)}</td><td class="${w.pnl > 0 ? 'up' : w.pnl < 0 ? 'dn' : ''}">${w.pnl == null ? '—' : fmtU(w.pnl)}</td><td>${w.roi == null ? '—' : pct(w.roi * 100, 0)}</td><td>${w.n}</td><td><button class="btn" style="height:28px" data-track="${esc(w.addr)}" data-wchain="${esc(S.token.chain)}">${S.smart[w.addr]?.manual ? '✓ Dilacak' : 'Lacak'}</button></td></tr>`;
+  }).join('')}</tbody></table></div>`;
+  $('#wInfo').textContent = `${ws.length} wallet dari ${S.token.trades.size} trade terakhir`;
 }
 
 /* ───────── alerts ───────── */
@@ -130,7 +201,7 @@ function checkAlerts(r) {
   S.alerts.forEach(a => {
     if (a.fired || a.k !== r.k) return; const m = r.sc.m, p = n(r.pair.priceUsd);
     const hit = { above: p >= a.v, below: p > 0 && p <= a.v, pc5: n(m.pc.m5) >= a.v, dn5: n(m.pc.m5) <= -a.v, score: r.sc.total >= a.v, vol5: n(m.v.m5) >= a.v }[a.type];
-    if (hit) { a.fired = Date.now(); changed = true; notify(`Alert ${a.sym}`, `${alertTxt(a)} · harga sekarang $${fmtP(p)}`); }
+    if (hit) { a.fired = Date.now(); changed = true; notify(`Alert ${a.sym}`, `${alertTxt(a)} · harga sekarang $${fmtP(p)}`); if (TG.ready() && TG.cfg.types.alert) TG.send(tgMsg(r, TGI.alert, `Alert terpicu: ${alertTxt(a)}`, 'Alert ini sekarang nonaktif, aktifkan lagi di tab Alert.')); }
   });
   if (changed) { store.set('alerts', S.alerts); renderAlerts(); }
 }
@@ -225,7 +296,7 @@ function renderAlerts() {
 }
 function renderAll() {
   const v = curView();
-  if (v === 'radar') renderRadar(); if (v === 'heatmap') renderHeat(); if (v === 'signals') renderSignals(); if (v === 'watch') renderWatch(); if (v === 'alerts') renderAlerts();
+  if (v === 'radar') renderRadar(); if (v === 'heatmap') renderHeat(); if (v === 'signals') renderSignals(); if (v === 'watch') renderWatch(); if (v === 'alerts') { renderAlerts(); renderTG(); } if (v === 'smart') renderSmart();
   $('#sigCount').textContent = S.feed.length; $('#watchCount').textContent = S.watch.length; $('#alertCount').textContent = S.alerts.filter(a => !a.fired).length;
 }
 function setLive(ok) { $('#dot').classList.toggle('off', !ok); $('#liveTxt').textContent = ok ? 'Live · ' + new Date().toLocaleTimeString() : 'Koneksi terganggu, mencoba lagi…'; }
@@ -269,6 +340,7 @@ function tokenLayout() {
         <div class="panel"><div class="ph"><h2>Order flow</h2><small class="mute">transaksi beli vs jual</small></div><div id="flowBox"></div></div>
       </div>
       <div class="panel"><div class="ph"><h2>Transaksi langsung</h2><small class="mute" id="trInfo"></small></div><div class="trades" id="tradesBox"><div class="skel"></div></div></div>
+      <div class="panel"><div class="ph"><h2>Analisis wallet &amp; smart money</h2><small class="mute" id="wInfo"></small></div><div id="walletBox"><div class="skel"></div></div></div>
     </div>
     <div class="col">
       <div class="panel"><div class="ph"><h2>Skor MemeScope</h2><small class="mute" id="scoreSrc"></small></div><div id="scoreBox"></div></div>
@@ -448,6 +520,7 @@ async function loadTrades() {
     const pr = x.kind === 'buy' ? x.price_to_in_usd : x.price_from_in_usd;
     return `<tr class="${!first && fresh.has(id) ? 'new' : ''} ${n(x.volume_in_usd) >= whale ? 'whale' : ''}"><td>${ago(new Date(x.block_timestamp))}</td><td class="${x.kind === 'buy' ? 'up' : 'dn'}">${x.kind === 'buy' ? 'Beli' : 'Jual'}</td><td>${fmtU(x.volume_in_usd)}</td><td>$${fmtP(pr)}</td><td>${ex ? `<a href="${ex}/${t.chain === 'solana' ? 'account' : 'address'}/${esc(x.tx_from_address)}" target="_blank" rel="noopener">${short(x.tx_from_address)}</a>` : short(x.tx_from_address)}</td></tr>`;
   }).join('')}</tbody></table>` : '<div class="empty">Belum ada transaksi.</div>';
+  renderWallets(processTrades(S.rows.get(t.k), [...t.trades.values()]));
   renderTokenPanels();
 }
 
@@ -474,12 +547,14 @@ const METHOD = [
   ['8 · Statistik & Monte Carlo', '<p>Volatilitas log-return per bar, ATR, max drawdown, rasio Sharpe & Sortino per bar. Proyeksi Monte Carlo: 800 jalur bootstrap dari return historis untuk 20 bar ke depan → pita P10–P90, median, dan peluang harga berakhir lebih tinggi.</p>'],
   ['9 · Level harga', '<p>Support & resistance dari pivot swing 3 bar, serta level retracement Fibonacci (23.6–78.6%) dari high/low 120 candle terakhir.</p>'],
   ['10 · Skor akhir & sinyal', '<p><code>Skor = 30% momentum + 20% likuiditas + 15% hype + 25–35% keamanan (+10% teknikal bila tersedia)</code>.</p><ul><li>≥ 72 Strong Buy · ≥ 60 Buy · ≥ 45 Netral · ≥ 33 Waspada · lainnya Hindari.</li></ul><p>Sinyal otomatis memicu saat skor masuk zona Strong Buy, volume 5m melonjak >3×, pair baru <1 jam dengan likuiditas >$15K, gelombang beli >3:1, breakout >8% atau dump >12% antar refresh.</p>'],
+  ['11 · Smart money', '<p>Dari ~300 trade terakhir tiap pool, setiap wallet diprofilkan: total beli/jual, harga rata-rata, PnL terealisasi + belum terealisasi, ROI, frekuensi trade. Label: <b>Bot/sniper</b> (≥8 trade dengan jeda rata-rata <20 dtk, atau beli-jual <1 menit), <b>Paus</b> (volume ≥ maks($1K, 1% likuiditas)), <b>Untung ≥2×</b>, <b>Akumulasi</b>, <b>Distribusi</b>.</p><p>Pemindai berputar tiap 25 detik ke token muda (<72 jam) yang sedang pump. Jika harga pool naik ≥1.8× di jendela trade, wallet non-bot yang untung ≥2× dicatat sebagai kemenangan. Wallet dengan ≥2 kemenangan, satu kemenangan ≥5×, atau yang Anda lacak manual menjadi <b>smart money</b>; pembelian mereka dalam 15 menit terakhir memicu sinyal 🧠.</p>'],
+  ['12 · Alert Telegram', '<p>Dari web: sinyal & alert dikirim lewat Bot API Telegram selama tab terbuka (token disimpan di browser). Untuk 24 jam: bot Node.js di folder <code>bot/</code> berjalan di GitHub Actions tiap ±5 menit memakai mesin skor yang sama, tanpa server.</p>'],
   ['Batasan', '<p>Semua data berasal dari API publik gratis dan dapat tertunda beberapa detik. Skor adalah alat penyaring, bukan rekomendasi investasi. Meme coin bisa kehilangan 100% nilainya dalam hitungan menit.</p>']
 ];
 $('#methodBox').innerHTML = METHOD.map(([h, b]) => `<div class="panel"><h2 style="margin-bottom:8px">${h}</h2>${b}</div>`).join('');
 
 /* ───────── routing ───────── */
-const curView = () => { const h = location.hash.slice(1); if (h.startsWith('token')) return 'token'; return ['radar', 'heatmap', 'signals', 'watch', 'alerts', 'method'].includes(h) ? h : 'radar'; };
+const curView = () => { const h = location.hash.slice(1); if (h.startsWith('token')) return 'token'; return ['radar', 'heatmap', 'signals', 'smart', 'watch', 'alerts', 'method'].includes(h) ? h : 'radar'; };
 function route() {
   const h = location.hash.slice(1), v = curView();
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + v));
@@ -500,6 +575,10 @@ document.addEventListener('click', e => {
   const tf = e.target.closest('[data-tf]'); if (tf) { S.token.tf = tf.dataset.tf; store.set('tf', S.token.tf); document.querySelectorAll('#tfBtns button').forEach(b => b.classList.toggle('on', b === tf)); $('#legend').textContent = 'Memuat candle…'; loadCandles(true); return; }
   const ind = e.target.closest('[data-ind]'); if (ind) { const k = ind.dataset.ind; S.token.ind[k] = !S.token.ind[k]; store.set('ind', S.token.ind); ind.classList.toggle('on'); drawCandles(false); return; }
   const th = e.target.closest('#radarT th[data-k]'); if (th) { const k = th.dataset.k; S.sort = { k, d: S.sort.k === k ? -S.sort.d : (k === 'sym' || k === 'risk' || k === 'age' ? 1 : -1) }; renderRadar(); return; }
+  const tk = e.target.closest('[data-track]'); if (tk) { const a = tk.dataset.track; const s = S.smart[a] ||= { addr: a, chain: tk.dataset.wchain || S.token?.chain || 'solana', wins: [], first: Date.now() }; s.manual = !s.manual; if (!s.manual && !s.wins.length) delete S.smart[a]; store.set('smart', S.smart); tk.textContent = s.manual ? '✓ Dilacak' : 'Lacak'; if (curView() === 'smart') renderSmart(); toast(s.manual ? 'Wallet dilacak: pembeliannya akan memicu sinyal.' : 'Wallet tidak dilacak lagi.'); return; }
+  const wd = e.target.closest('[data-wdel]'); if (wd) { delete S.smart[wd.dataset.wdel]; store.set('smart', S.smart); renderSmart(); return; }
+  const tt = e.target.closest('[data-tgt]'); if (tt) { const k = tt.dataset.tgt; TG.cfg.types[k] = !TG.cfg.types[k]; TG.save(); renderTG(); return; }
+  const tc = e.target.closest('[data-tgchat]'); if (tc) { $('#tgChat').value = tc.dataset.tgchat; return; }
   const ch = e.target.closest('[data-chain]'); if (ch) { S.chain = ch.dataset.chain; store.set('chain', S.chain); chips(); renderRadar(); return; }
   const sr = e.target.closest('[data-src]'); if (sr) { S.src = sr.dataset.src; chips(); renderRadar(); return; }
   const ht = e.target.closest('[data-htf]'); if (ht) { S.heatTf = ht.dataset.htf; chips(); renderHeat(); return; }
@@ -529,6 +608,20 @@ $('#alertForm').addEventListener('submit', e => {
   if (!isWatched(k) && r) toggleWatch(r.chain, r.pair.baseToken.address, r.pair.pairAddress, r.pair.baseToken.symbol, r.pair.info?.imageUrl);
   store.set('alerts', S.alerts); $('#aVal').value = ''; renderAlerts(); toast('Alert ditambahkan.');
 });
+const TGT = { score: 'Strong Buy', vol: 'Lonjakan volume', new: 'Pair baru', buy: 'Gelombang beli', pump: 'Breakout', dump: 'Dump', risk: 'Risiko', smart: 'Smart money', alert: 'Alert harga' };
+function renderTG() {
+  if (!$('#tgToken')) return; const c = TG.cfg;
+  if (document.activeElement !== $('#tgToken')) $('#tgToken').value = c.token; if (document.activeElement !== $('#tgChat')) $('#tgChat').value = c.chat;
+  $('#tgWatch').checked = c.watchOnly;
+  $('#tgTypes').innerHTML = Object.entries(TGT).map(([k, l]) => `<button class="chip ${c.types[k] ? 'on' : ''}" data-tgt="${k}">${l}</button>`).join('');
+  const st = $('#tgStatus'); st.className = 'sig ' + (TG.ready() ? 'buy' : 'neutral'); st.textContent = TG.ready() ? `Aktif · ${TG.sent} terkirim` : 'Belum aktif';
+}
+const tgTake = () => { TG.cfg.token = $('#tgToken').value.trim(); TG.cfg.chat = $('#tgChat').value.trim(); };
+$('#tgFind').addEventListener('click', async () => { tgTake(); if (!TG.cfg.token) return toast('Isi token bot dulu.'); try { const c = await TG.chats(); $('#tgChats').innerHTML = c.length ? c.map(([id, nm]) => `<button class="chip" data-tgchat="${esc(id)}">${esc(nm)} · ${esc(id)}</button>`).join('') : '<span class="note">Belum ada pesan ke bot. Kirim /start ke bot Anda di Telegram, lalu klik lagi.</span>'; } catch (e) { toast('Token tidak valid: ' + esc(e.message)); } });
+$('#tgTest').addEventListener('click', async () => { tgTake(); try { await TG.test(); toast('Pesan tes terkirim ke Telegram ✓'); } catch (e) { toast('Gagal kirim: ' + esc(e.message)); } });
+$('#tgForm').addEventListener('submit', async e => { e.preventDefault(); tgTake(); try { const b = await TG.me(); if (!TG.cfg.chat) return toast('Isi chat ID dulu (klik Cari chat ID).'); TG.cfg.on = true; TG.save(); renderTG(); toast(`Bot @${esc(b.username)} aktif. Alert dikirim ke Telegram.`); } catch (err) { toast('Token tidak valid: ' + esc(err.message)); } });
+$('#tgWatch').addEventListener('change', e => { TG.cfg.watchOnly = e.target.checked; TG.save(); });
+$('#walletForm').addEventListener('submit', e => { e.preventDefault(); const a = $('#wAddr').value.trim(); if (a.length < 26) return toast('Alamat wallet tidak valid.'); const s = S.smart[a] ||= { addr: a, chain: $('#wChain').value, wins: [], first: Date.now() }; s.manual = true; store.set('smart', S.smart); $('#wAddr').value = ''; renderSmart(); toast('Wallet dilacak. Pembeliannya di token yang dipindai akan memicu sinyal.'); });
 function chips() {
   $('#chainChips').innerHTML = [['all', 'Semua chain'], ...Object.entries(CHAINS)].map(([k, l]) => `<button class="chip ${S.chain === k ? 'on' : ''}" data-chain="${k}">${l}</button>`).join('');
   $('#srcChips').innerHTML = [['all', 'Semua'], ['trending', 'Trending'], ['new', 'Baru'], ['boost', 'Boosted']].map(([k, l]) => `<button class="chip ${S.src === k ? 'on' : ''}" data-src="${k}">${l}</button>`).join('');
@@ -544,5 +637,5 @@ window.addEventListener('hashchange', route);
 
 /* ───────── boot ───────── */
 chips(); ticker(); route();
-(async () => { await discover(); await scan(); startLoops(); S.discTimer = setInterval(async () => { if (!document.hidden) { await discover(); } }, 90000); })();
+(async () => { await discover(); await scan(); startLoops(); setInterval(smartScan, 25000); setTimeout(smartScan, 3000); S.discTimer = setInterval(async () => { if (!document.hidden) { await discover(); } }, 90000); })();
 }

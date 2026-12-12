@@ -15,6 +15,21 @@ Platform web statis (HTML + CSS + JavaScript murni, tanpa build dan tanpa backen
 - **Skor 0–100** yang terbuka: momentum, likuiditas, hype, risiko, teknikal, ditambah alasan tertulis.
 - **Halaman token**: chart candlestick + EMA/Bollinger/VWAP/Supertrend/proyeksi Monte Carlo, RSI & MACD, 14 indikator voting, order flow, trade live + deteksi paus, keamanan kontrak, distribusi holder, simulasi slippage, statistik (volatilitas, ATR, drawdown, Sharpe/Sortino), Fibonacci & support/resistance.
 - **Heatmap**, **feed sinyal otomatis**, **watchlist**, **alert** (notifikasi browser + bunyi).
+- **Smart money**: profil setiap wallet dari transaksi on-chain (bot/sniper, paus, untung ≥2×, akumulasi, distribusi, PnL & ROI), belajar otomatis dari token yang pump, lacak wallet manual, sinyal 🧠 saat wallet pintar membeli.
+- **Alert Telegram**: dari web (selama tab terbuka) dan dari bot 24 jam di GitHub Actions.
+
+## Bot Telegram 24 jam (GitHub Actions, gratis)
+1. Di Telegram buka **@BotFather** → `/newbot` → salin token. Kirim `/start` ke bot Anda.
+2. Cari chat ID: buka `https://api.telegram.org/bot<TOKEN>/getUpdates` dan lihat `"chat":{"id":...}` (atau pakai tombol *Cari chat ID* di tab Alert web).
+3. Di repo GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+   - `TELEGRAM_BOT_TOKEN` = token bot
+   - `TELEGRAM_CHAT_ID` = chat ID
+4. Buka tab **Actions** → *MemeScope Telegram bot* → **Run workflow** untuk tes. Setelah itu berjalan otomatis ±tiap 5–15 menit.
+
+Atur filter di `bot/config.json`: chain, likuiditas minimum, jenis sinyal, `watchTokens` (`[{"chain":"solana","address":"..."}]`), `trackWallets` (`[{"chain":"solana","address":"..."}]`).
+Run pertama hanya merekam data dasar; sinyal mulai dikirim dari run berikutnya. GitHub Actions bisa terlambat beberapa menit dan mematikan jadwal jika repo 60 hari tanpa aktivitas.
+
+Untuk alert lebih cepat di server/VPS sendiri: `TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... node bot/bot.js --loop 60`. Tes tanpa kirim: `node bot/bot.js --dry`.
 - Metodologi lengkap ada di tab *Metodologi*.
 
 ## Menjalankan
@@ -38,6 +53,9 @@ Bisa juga di Netlify, Vercel, Cloudflare Pages atau GitHub Pages: cukup unggah f
 - `js/indicators.js`: EMA, SMA, RSI, MACD, Bollinger, ATR, VWAP, Stochastic, OBV, MFI, ADX, Supertrend, pivot/Fibonacci, statistik, Monte Carlo
 - `js/api.js`: klien API + antrean rate-limit GeckoTerminal (~27 panggilan/menit)
 - `js/analysis.js`: mesin skor & rating teknikal
-- `js/app.js`: radar, sinyal, watchlist, alert, halaman token, routing
+- `js/smart.js`: mesin smart money (profil wallet, pembelajaran, deteksi pembelian)
+- `js/telegram.js`: pengirim Telegram dari browser
+- `js/app.js`: radar, sinyal, smart money, watchlist, alert, halaman token, routing
+- `bot/bot.js`, `bot/config.json`, `.github/workflows/telegram-bot.yml`: bot Telegram headless
 
 Bukan nasihat keuangan. Meme coin sangat berisiko.

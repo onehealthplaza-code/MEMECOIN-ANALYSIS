@@ -1,0 +1,11 @@
+{
+  "appUrl": "https://onehealthplaza-code.github.io/memecoin-analysis/",
+  "chains": ["solana", "base", "bsc", "ethereum"],
+  "minLiquidity": 15000,
+  "minScoreStrongBuy": 72,
+  "signals": { "score": true, "vol": true, "new": true, "buy": false, "pump": true, "dump": true, "risk": false, "smart": true, "watch": true },
+  "watchTokens": [],
+  "trackWallets": [],
+  "smartTokensPerRun": 8,
+  "maxMessagesPerRun": 15
+}

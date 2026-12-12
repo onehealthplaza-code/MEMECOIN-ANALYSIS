@@ -29,6 +29,7 @@
     <a href="#radar" data-v="radar">Radar</a>
     <a href="#heatmap" data-v="heatmap">Heatmap</a>
     <a href="#signals" data-v="signals">Sinyal<span class="c" id="sigCount">0</span></a>
+    <a href="#smart" data-v="smart">Smart Money<span class="c" id="smartCount">0</span></a>
     <a href="#watch" data-v="watch">Watchlist<span class="c" id="watchCount">0</span></a>
     <a href="#alerts" data-v="alerts">Alert<span class="c" id="alertCount">0</span></a>
     <a href="#token" data-v="token" id="tokenTab" hidden>Token</a>
@@ -80,6 +81,25 @@
     <div class="panel"><div class="ph"><div class="chips" id="sigChips"></div><button class="btn" id="clearSig">Bersihkan</button></div><div class="feed" id="feedFull" style="max-height:none"></div></div>
   </section>
 
+  <!-- SMART MONEY -->
+  <section class="view" id="v-smart">
+    <h1>Smart money: ikuti wallet yang sudah terbukti menang</h1>
+    <p class="lead">MemeScope membaca transaksi on-chain token yang sedang pump, menemukan wallet yang membeli lebih awal dan sudah untung ≥ 2×, lalu memantau wallet itu. Saat mereka membeli token lain, Anda mendapat sinyal.</p>
+    <div class="kpis" id="smartKpis"></div>
+    <div class="radar">
+      <div class="panel">
+        <div class="ph"><h2>Wallet pintar</h2>
+          <form class="form" id="walletForm"><label>Lacak wallet manual<input id="wAddr" placeholder="Alamat wallet" required style="width:260px"></label><label>Chain<select id="wChain"><option value="solana">Solana</option><option value="base">Base</option><option value="bsc">BSC</option><option value="ethereum">Ethereum</option></select></label><button class="btn acc" type="submit">Lacak</button></form>
+        </div>
+        <div class="tbl"><table><thead><tr><th>Wallet</th><th>Skor</th><th>Menang</th><th>Rata-rata ROI</th><th>Token yang dimenangkan</th><th>Terakhir</th><th></th></tr></thead><tbody id="smartB"></tbody></table></div>
+      </div>
+      <aside class="panel">
+        <div class="ph"><h2>Pembelian smart money</h2><small class="mute" id="smartScan"></small></div>
+        <div class="feed" id="smartFeed"></div>
+      </aside>
+    </div>
+  </section>
+
   <!-- WATCHLIST -->
   <section class="view" id="v-watch">
     <h1>Watchlist</h1>
@@ -100,7 +120,27 @@
       </form>
       <p class="note">Token di daftar berasal dari watchlist dan radar. Tandai bintang dulu agar token tetap dipantau.</p>
     </div>
-    <div class="panel"><table><thead><tr><th>Token</th><th>Kondisi</th><th>Status</th><th></th></tr></thead><tbody id="alertB"></tbody></table></div>
+    <div class="panel" style="margin-bottom:14px"><table><thead><tr><th>Token</th><th>Kondisi</th><th>Status</th><th></th></tr></thead><tbody id="alertB"></tbody></table></div>
+    <div class="panel" id="tgPanel">
+      <div class="ph"><h2>Bot Telegram</h2><span id="tgStatus" class="sig neutral">Belum aktif</span></div>
+      <ol class="steps">
+        <li>Di Telegram, buka <b>@BotFather</b>, kirim <code>/newbot</code>, lalu salin token yang diberikan.</li>
+        <li>Buka bot baru Anda dan kirim pesan apa saja (misalnya <code>/start</code>). Untuk grup, tambahkan bot ke grup lalu kirim pesan di grup.</li>
+        <li>Tempel token di bawah, klik <b>Cari chat ID</b>, pilih chat, lalu <b>Tes kirim</b>.</li>
+      </ol>
+      <form class="form" id="tgForm">
+        <label>Token bot<input id="tgToken" type="password" placeholder="123456:ABC-DEF…" autocomplete="off" style="width:300px"></label>
+        <label>Chat ID<input id="tgChat" placeholder="contoh 123456789" style="width:170px"></label>
+        <button class="btn" type="button" id="tgFind">Cari chat ID</button>
+        <button class="btn" type="button" id="tgTest">Tes kirim</button>
+        <button class="btn acc" type="submit" id="tgSave">Simpan &amp; aktifkan</button>
+      </form>
+      <div id="tgChats" class="chips" style="margin-top:10px"></div>
+      <h3 style="margin-top:14px">Kirim ke Telegram</h3>
+      <div class="chips" id="tgTypes"></div>
+      <label class="note" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="tgWatch"> Hanya token di watchlist (alert harga & smart money tetap dikirim)</label>
+      <p class="note">Token bot disimpan hanya di browser ini. Pengiriman dari web berjalan selama tab terbuka. Untuk alert 24 jam walau browser ditutup, aktifkan bot GitHub Actions (lihat README di repo).</p>
+    </div>
   </section>
 
   <!-- TOKEN -->
@@ -120,6 +160,8 @@
 <script src="js/indicators.js"></script>
 <script src="js/api.js"></script>
 <script src="js/analysis.js"></script>
+<script src="js/smart.js"></script>
+<script src="js/telegram.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
