@@ -36,7 +36,7 @@ async function tg(text) {
     console.error('Telegram:', d.description || r.status); return;
   }
 }
-const ICON = { score: '⭐', vol: '⚡', new: '🆕', buy: '🟢', pump: '🚀', dump: '🔻', risk: '⚠️', smart: '🧠', watch: '👀' };
+const ICON = { watch: '👀',  score: '⭐', vol: '⚡', new: '🆕', buy: '🟢', pump: '🚀', dump: '🔻', risk: '⚠️', smart: '🧠', watch: '👀' };
 let ALPHA = new Map();
 const BCH = { BSC: 'bsc', Solana: 'solana', Base: 'base', Ethereum: 'ethereum', Arbitrum: 'arbitrum' };
 const bnLine = p => { const b = ALPHA.get(keyOf(p.chainId, p.baseToken.address)); return b?.spot ? `\n🟡 Ada di Binance Spot (${esc(b.cex)}/USDT)` : b?.alpha ? '\n🟡 Bisa dibeli via Binance Alpha' : ''; };
@@ -99,7 +99,34 @@ async function run() {
     }
   }
   SM.prune(st.smart, 1500);
-  // 5) send + persist
+  // 5) Binance Spot: every liquid USDT pair, scored with the web app's Binance formula
+  const BC = cfg.binance || {};
+  if (BC.enabled !== false) {
+    try {
+      const prods = await API.bnSpot(), tick = await API.bnTicker(), tk = Object.fromEntries(tick.map(t => [t.symbol, t]));
+      const favs = new Set((BC.favorites || []).map(x => x.toUpperCase().replace(/USDT$/, '') + 'USDT'));
+      const coins = prods.filter(x => !x.tags.some(t => ['stablecoin', 'bStocks', 'tCommodities'].includes(t)) && tk[x.s] && (favs.has(x.s) || +tk[x.s].quoteVolume >= (BC.minQuoteVolume ?? 2e6)))
+        .filter(x => !BC.categories?.length || favs.has(x.s) || x.tags.some(t => BC.categories.includes(t)))
+        .sort((a, b) => favs.has(b.s) - favs.has(a.s) || +tk[b.s].quoteVolume - +tk[a.s].quoteVolume).slice(0, BC.maxCoins ?? 150);
+      st.bn ||= {};
+      for (const x of coins) {
+        let k; try { k = await API.bnKlines(x.s, '1h', 120); } catch { continue; }
+        const t = tk[x.s], r = { s: x.s, b: x.b, price: +t.lastPrice, ch24: +t.priceChangePercent, qv: +t.quoteVolume };
+        AN.bnMetrics(r, k); const sc = AN.bnScore(r), prev = st.bn[x.s], fav = favs.has(x.s);
+        const bsig = (type, title, detail) => { const id = 'bn:' + x.s + type; if (!S[type] || Date.now() - (st.lastSig[id] || 0) < 90 * 60e3) return; st.lastSig[id] = Date.now();
+          out.push({ pri: fav ? 0 : { score: 2, pump: 3, vol: 4, dump: 6 }[type], text: `${ICON[type]} <b>${esc(x.b)}</b> · Binance Spot${fav ? ' ★' : ''}${x.tags.includes('Meme') ? ' · Meme' : ''}\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(r.price)} · 1j ${r.ch1.toFixed(2)}% · 4j ${r.ch4.toFixed(2)}% · 24j ${r.ch24.toFixed(2)}%\n📊 Skor ${sc.total} (${sc.sig[0]}) · RSI 1j ${r.rsi.toFixed(0)} · Vol 24j ${fmtU(r.qv)}\n<a href="${esc(cfg.appUrl)}#token/binance/${esc(x.s)}">Analisis MemeScope</a> · <a href="https://www.binance.com/en/trade/${esc(x.b)}_USDT?type=spot">Trade di Binance</a>` }); };
+        if (prev && !firstRun) {
+          if (sc.total >= cfg.minScoreStrongBuy && prev.total < cfg.minScoreStrongBuy) bsig('score', `Masuk zona Strong Buy · skor ${sc.total}`, `Momentum ${sc.mom} · teknikal ${sc.tech} · volume relatif ${r.rvol.toFixed(1)}×`);
+          if (r.rvol > 3 && r.ch1 > 0.5) bsig('vol', `Lonjakan volume ${r.rvol.toFixed(1)}× rata-rata`, `Taker membeli ${(r.buy * 100).toFixed(0)}% volume 3 jam`);
+          if (r.ch1 > 5) bsig('pump', `Breakout +${r.ch1.toFixed(1)}% dalam 1 jam`, `RSI 1j ${r.rsi.toFixed(0)}`);
+          if (r.ch1 < -5) bsig('dump', `Turun ${r.ch1.toFixed(1)}% dalam 1 jam`, `RSI 1j ${r.rsi.toFixed(0)}`);
+        }
+        st.bn[x.s] = { total: sc.total, t: Date.now() };
+      }
+      console.log(`Binance: ${coins.length} koin dipindai`);
+    } catch (e) { console.error('Binance:', e.message); }
+  }
+  // 6) send + persist
   out.sort((a, b) => a.pri - b.pri);
   for (const m of out.slice(0, cfg.maxMessagesPerRun)) await tg(m.text);
   const day = Date.now() - 864e5, hr2 = Date.now() - 72e5;

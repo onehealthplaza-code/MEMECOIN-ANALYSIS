@@ -199,3 +199,5 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px;border-to
 .buy a.btn{display:inline-flex;align-items:center;text-decoration:none;font-size:13px}
 .book{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;font:12px var(--mono)}
 .book div div{display:flex;justify-content:space-between;padding:3px 6px;border-radius:4px;margin-bottom:2px;background-repeat:no-repeat}
+.bnq{height:32px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);padding:0 12px;font-size:14px;width:200px}
+.bnq:focus{outline:2px solid var(--acc);outline-offset:-1px}

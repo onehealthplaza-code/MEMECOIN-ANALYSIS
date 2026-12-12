@@ -13,7 +13,7 @@
 <body>
 <header>
   <div class="bar">
-    <a class="logo" href="#radar"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#ff5a36"/><path d="M7 19l5-6 4 4 4-7 5 9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Meme<b>Scope</b></a>
+    <a class="logo" href="#binance"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#ff5a36"/><path d="M7 19l5-6 4 4 4-7 5 9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Meme<b>Scope</b></a>
     <div class="search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" placeholder="Cari token, simbol atau alamat kontrak…" autocomplete="off" aria-label="Cari token">
@@ -26,8 +26,8 @@
   </div>
   <div class="ticker"><div class="track" id="ticker"></div></div>
   <nav class="tabs" id="tabs">
-    <a href="#radar" data-v="radar">Radar</a>
     <a href="#binance" data-v="binance">Binance<span class="c" id="bnCount">0</span></a>
+    <a href="#radar" data-v="radar">Radar DEX</a>
     <a href="#heatmap" data-v="heatmap">Heatmap</a>
     <a href="#signals" data-v="signals">Sinyal<span class="c" id="sigCount">0</span></a>
     <a href="#smart" data-v="smart">Smart Money<span class="c" id="smartCount">0</span></a>
@@ -41,7 +41,7 @@
 <main>
   <!-- RADAR -->
   <section class="view" id="v-radar">
-    <h1 id="radarTitle">Radar meme coin, diperbarui setiap 15 detik</h1>
+    <h1 id="radarTitle">Radar meme coin DEX, diperbarui setiap 15 detik</h1>
     <p class="lead">Ratusan token DEX dari pair baru, trending, yang sedang di-boost, dan token Binance Alpha di Solana, Base, BSC dan Ethereum. Label BINANCE/ALPHA menandai token yang bisa dibeli lewat Binance — dinilai otomatis dengan skor momentum, likuiditas, hype dan risiko.</p>
     <div class="kpis" id="kpis"></div>
     <div class="radar">
@@ -70,14 +70,14 @@
 
   <!-- BINANCE -->
   <section class="view" id="v-binance">
-    <h1>Meme coin di Binance, harga per detik</h1>
-    <p class="lead">Semua koin bertag Meme di Binance Spot (pair USDT), dengan harga langsung dari WebSocket Binance, momentum 1j/4j/24j, lonjakan volume, tekanan beli taker, RSI dan rating teknikal 1 jam. Klik koin untuk order book, transaksi besar dan data futures.</p>
+    <h1 id="bnTitle">Semua aset di Binance, siap di-trade</h1>
+    <p class="lead">Setiap koin yang listing di Binance Spot (pair USDT) plus seluruh token Binance Alpha, dengan harga per detik dari WebSocket Binance, momentum 1j/4j/24j, lonjakan volume, tekanan beli taker, RSI dan rating teknikal 1 jam. Klik koin untuk order book, order besar, futures dan tombol langsung ke Binance.</p>
     <div class="kpis" id="bnKpis"></div>
     <div class="radar">
       <div class="panel">
-        <div class="tbl" style="margin-top:-16px;border-top:0"><table id="bnT"><thead><tr>
-          <th data-bk="b">Koin</th><th data-bk="price">Harga</th><th data-bk="ch1">1j</th><th data-bk="ch4">4j</th><th data-bk="ch24">24j</th><th data-bk="qv">Volume 24j</th><th data-bk="rvol">Vol relatif</th><th data-bk="buy">Beli taker</th><th data-bk="rsi">RSI 1j</th><th data-bk="tech">Teknikal</th><th data-bk="total" class="s">Skor</th><th data-bk="total">Sinyal</th>
-        </tr></thead><tbody id="bnB"></tbody></table></div>
+        <div class="ph"><div class="chips" id="bnCats"></div></div>
+        <div class="ph"><div class="filters"><input id="bnQ" class="bnq" placeholder="Cari koin Binance…" aria-label="Cari koin Binance"><label>Volume min <select id="bnVol"><option value="0" selected>Semua</option><option value="1000000">$1M</option><option value="10000000">$10M</option><option value="100000000">$100M</option></select></label></div><small class="mute" id="bnShown"></small></div>
+        <div class="tbl"><table id="bnT"><thead id="bnH"></thead><tbody id="bnB"></tbody></table></div>
       </div>
       <aside class="panel">
         <div class="ph"><h2>Sinyal Binance</h2><small class="mute" id="bnInfo"></small></div>

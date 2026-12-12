@@ -16,7 +16,7 @@ Platform web statis (HTML + CSS + JavaScript murni, tanpa build dan tanpa backen
 - **Halaman token**: chart candlestick + EMA/Bollinger/VWAP/Supertrend/proyeksi Monte Carlo, RSI & MACD, 14 indikator voting, order flow, trade live + deteksi paus, keamanan kontrak, distribusi holder, simulasi slippage, statistik (volatilitas, ATR, drawdown, Sharpe/Sortino), Fibonacci & support/resistance.
 - **Heatmap**, **feed sinyal otomatis**, **watchlist**, **alert** (notifikasi browser + bunyi).
 - **Smart money**: profil setiap wallet dari transaksi on-chain (bot/sniper, paus, untung ≥2×, akumulasi, distribusi, PnL & ROI), belajar otomatis dari token yang pump, lacak wallet manual, sinyal 🧠 saat wallet pintar membeli.
-- **Binance**: tab khusus meme coin Binance Spot (harga per detik via WebSocket, skor, order book, order besar, futures) + label BINANCE/ALPHA di radar DEX dan panduan *Beli di mana?* di tiap token.
+- **Binance** (halaman utama): **semua** aset Binance Spot (±400 pair USDT, dikelompokkan per kategori resmi Binance: Meme, AI, Layer 1/2, DeFi, Gaming, RWA, Listing baru, dll) + seluruh token **Binance Alpha**, favorit ★; tiap koin (harga per detik via WebSocket, skor, order book, order besar, futures) + label BINANCE/ALPHA di radar DEX dan panduan *Beli di mana?* di tiap token.
 - **Alert Telegram**: dari web (selama tab terbuka) dan dari bot 24 jam di GitHub Actions.
 
 ## Bot Telegram 24 jam (GitHub Actions, gratis)
@@ -26,6 +26,8 @@ Platform web statis (HTML + CSS + JavaScript murni, tanpa build dan tanpa backen
    - `TELEGRAM_BOT_TOKEN` = token bot
    - `TELEGRAM_CHAT_ID` = chat ID
 4. Buka tab **Actions** → *MemeScope Telegram bot* → **Run workflow** untuk tes. Setelah itu berjalan otomatis ±tiap 5–15 menit.
+
+Bot juga memindai Binance Spot (`binance` di config: `minQuoteVolume`, `maxCoins`, `categories` mis. `["Meme","AI"]`, `favorites` mis. `["PEPE","WIF"]` yang selalu dipantau dan diprioritaskan).
 
 Atur filter di `bot/config.json`: chain, likuiditas minimum, jenis sinyal, `watchTokens` (`[{"chain":"solana","address":"..."}]`), `trackWallets` (`[{"chain":"solana","address":"..."}]`).
 Run pertama hanya merekam data dasar; sinyal mulai dikirim dari run berikutnya. GitHub Actions bisa terlambat beberapa menit dan mematikan jadwal jika repo 60 hari tanpa aktivitas.

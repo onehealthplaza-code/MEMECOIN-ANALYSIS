@@ -86,13 +86,14 @@ const API = (() => {
   }
   /* ── Binance (spot data API is CORS-open; futures may be geo-restricted for some regions) ── */
   const BN = 'https://data-api.binance.vision/api/v3', BW = 'https://www.binance.com/bapi';
-  const bnMemes = () => get(`${BW}/asset/v2/public/asset-service/product/get-products?includeEtf=true`, 6e5)
-    .then(d => (d.data || []).filter(x => x.q === 'USDT' && x.st === 'TRADING' && (x.tags || []).includes('Meme')).map(x => ({ s: x.s, b: x.b, name: x.an, cs: +x.cs || 0 })));
-  const bnAlpha = () => get(`${BW}/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list`, 6e5).then(d => d.data || []);
+  /* every Binance Spot USDT pair, with Binance's own category tags */
+  const bnSpot = () => get(`${BW}/asset/v2/public/asset-service/product/get-products?includeEtf=true`, 6e5)
+    .then(d => (d.data || []).filter(x => x.q === 'USDT' && x.st === 'TRADING' && x.b !== 'EUR').map(x => ({ s: x.s, b: x.b, name: x.an, tags: (x.tags || []).filter(Boolean), mc: +x.cs * +x.c || 0 })));
+  const bnAlpha = (ttl = 6e5) => get(`${BW}/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list`, ttl).then(d => d.data || []);
   const bnKlines = (sym, tf, limit = 300) => get(`${BN}/klines?symbol=${sym}&interval=${tf}&limit=${limit}`, 5000)
     .then(a => a.map(r => ({ t: r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7], tb: +r[10] })));
   const bnDepth = sym => get(`${BN}/depth?symbol=${sym}&limit=500`, 2000);
-  const bnTicker = syms => get(`${BN}/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`, 5000);
+  const bnTicker = syms => get(`${BN}/ticker/24hr` + (syms ? `?symbols=${encodeURIComponent(JSON.stringify(syms))}` : ''), 5000);
   async function bnFutures(base) {
     const F = 'https://fapi.binance.com', cands = [base + 'USDT', '1000' + base + 'USDT'];
     let only400 = true;
@@ -105,5 +106,5 @@ const API = (() => {
     }
     return only400 ? null : { blocked: true };
   }
-  return { bnMemes, bnAlpha, bnKlines, bnDepth, bnTicker, bnFutures, get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
+  return { bnSpot, bnAlpha, bnKlines, bnDepth, bnTicker, bnFutures, get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
 })();

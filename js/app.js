@@ -39,7 +39,7 @@ const S = {
   smart: store.get('smart', {}), smartSeen: {}, smartIdx: 0, smartStats: { scanned: 0, learned: 0, last: null }, smartBuys: []
 };
 const APP = location.href.split('#')[0];
-S.alpha = new Map(); S.bn = { list: [], rows: new Map(), ready: false, sort: { k: 'total', d: -1 } };
+S.alpha = new Map(); S.bn = { list: [], rows: new Map(), ready: false, sort: { k: 'qv', d: -1 } };
 $('#interval').value = S.interval;
 const keyOf = (chain, addr) => chain + ':' + (chain === 'solana' ? addr : addr.toLowerCase());
 
@@ -218,79 +218,99 @@ function renderBuy() {
 }
 
 /* ───────── Binance spot meme coins ───────── */
-function bnScore(r) {
-  const why = [];
-  const mom = clamp100(0.3 * sq(r.ch1, 3) + 0.3 * sq(r.ch4, 6) + 0.2 * sq(r.ch24, 12) + 0.2 * sq((r.buy ?? .5) - .5, .08));
-  const vol = clamp100(sq(Math.log(r.rvol || 1), 0.6));
-  const tech = r.tech?.rating ?? 50, trend = r.ema50 ? (r.price > r.ema50 ? (r.ema20 > r.ema50 ? 80 : 60) : (r.ema20 < r.ema50 ? 20 : 40)) : 50;
-  const total = Math.round(.35 * mom + .2 * vol + .3 * tech + .15 * trend);
-  if (r.rvol > 2) why.push(['good', `Volume jam ini ${r.rvol.toFixed(1)}× rata-rata 24 jam`]);
-  if (r.buy > .56) why.push(['good', `Taker membeli ${(r.buy * 100).toFixed(0)}% volume 3 jam terakhir`]); if (r.buy < .44) why.push(['bad', `Taker menjual dominan: beli hanya ${(r.buy * 100).toFixed(0)}%`]);
-  if (r.rsi > 75) why.push(['bad', `RSI 1j ${r.rsi.toFixed(0)}: overbought, rawan koreksi`]); if (r.rsi < 30) why.push(['mid', `RSI 1j ${r.rsi.toFixed(0)}: oversold, potensi pantulan`]);
-  why.push([trend >= 60 ? 'good' : trend <= 40 ? 'bad' : 'mid', trend >= 60 ? 'Harga di atas EMA50 1j (uptrend)' : trend <= 40 ? 'Harga di bawah EMA50 1j (downtrend)' : 'Tren campuran']);
-  if (r.tech) why.push([tech >= 60 ? 'good' : tech <= 40 ? 'bad' : 'mid', `Rating teknikal 1j ${r.tech.label} (${r.tech.buy} beli · ${r.tech.neutral} netral · ${r.tech.sell} jual)`]);
-  const sig = total >= 72 ? ['Strong Buy', 'sbuy'] : total >= 60 ? ['Buy', 'buy'] : total >= 42 ? ['Netral', 'neutral'] : total >= 30 ? ['Lemah', 'caution'] : ['Sell', 'avoid'];
-  return { mom: Math.round(mom), vol: Math.round(vol), tech, trend, total, sig, why };
-}
-const clamp100 = x => Math.max(0, Math.min(100, x)), sq = (x, k) => 50 + 50 * Math.tanh((+x || 0) / k);
-function bnRowFromKlines(r, k) {
-  if (!k?.length) return; const c = k.map(x => x.c), L = k.length - 1;
-  r.ch1 = (c[L] / c[L - 1] - 1) * 100; r.ch4 = (c[L] / c[Math.max(0, L - 4)] - 1) * 100;
-  const prev = k.slice(-25, -1), avg = prev.reduce((a, x) => a + x.v, 0) / (prev.length || 1);
-  const frac = Math.min(1, Math.max(.15, (Date.now() / 1000 - k[L].t) / 3600));
-  r.rvol = avg ? (k[L].v / frac) / avg : 1;
-  const l3 = k.slice(-3); r.buy = l3.reduce((a, x) => a + x.tb, 0) / (l3.reduce((a, x) => a + x.v, 0) || 1);
-  r.rsi = TA.rsi(c).at(-1); r.ema20 = TA.ema(c, 20).at(-1); r.ema50 = TA.ema(c, 50).at(-1); r.tech = AN.technical(k); r.k1h = k;
-}
+const bnScore = AN.bnScore, bnRowFromKlines = AN.bnMetrics;
 function pushCex(r, type, ic, title, detail) {
   const id = 'bn:' + r.s + type; if (Date.now() - (S.lastSig[id] || 0) < 18e5) return; S.lastSig[id] = Date.now();
   S.feed.unshift({ k: 'bn:' + r.s, chain: 'binance', pair: r.s, sym: r.b, type, ic, title, detail, t: Date.now() }); S.feed.length = Math.min(S.feed.length, 200);
-  if (TG.ready() && TG.cfg.types[type] && !TG.cfg.watchOnly) TG.send(`${TGI[type]} <b>${esc(r.b)}</b> · Binance Spot\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(r.price)} · 1j ${n(r.ch1).toFixed(2)}% · 24j ${n(r.ch24).toFixed(2)}%\n📊 Skor ${r.sc.total} (${r.sc.sig[0]}) · RSI 1j ${n(r.rsi).toFixed(0)}\n<a href="${esc(APP)}#token/binance/${esc(r.s)}">Analisis MemeScope</a> · <a href="https://www.binance.com/en/trade/${esc(r.b)}_USDT?type=spot">Binance</a>`);
+  if (TG.ready() && TG.cfg.types[type] && (!TG.cfg.watchOnly || S.bn.fav.has(r.s))) TG.send(`${TGI[type]} <b>${esc(r.b)}</b> · Binance Spot${S.bn.fav.has(r.s) ? ' ★' : ''}\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(r.price)} · 1j ${n(r.ch1).toFixed(2)}% · 24j ${n(r.ch24).toFixed(2)}%\n📊 Skor ${r.sc.total} (${r.sc.sig[0]}) · RSI 1j ${n(r.rsi).toFixed(0)}\n<a href="${esc(APP)}#token/binance/${esc(r.s)}">Analisis MemeScope</a> · <a href="https://www.binance.com/en/trade/${esc(r.b)}_USDT?type=spot">Binance</a>`);
 }
 function bnDetect(r, prev) {
-  if (!S.bn.ready) return;
+  if (!S.bn.live || (n(r.qv) < 2e6 && !S.bn.fav.has(r.s)) || NONCRYPTO(r.tags || [])) return;
   if (r.sc.total >= 72 && prev < 72) pushCex(r, 'score', '★', `Masuk zona Strong Buy · skor ${r.sc.total}`, `Momentum ${r.sc.mom} · teknikal ${r.sc.tech} · volume relatif ${n(r.rvol).toFixed(1)}×`);
   if (r.rvol > 3 && r.ch1 > 0.5) pushCex(r, 'vol', '⚡', `Lonjakan volume ${r.rvol.toFixed(1)}× rata-rata`, `Harga 1j +${r.ch1.toFixed(2)}%, taker beli ${(r.buy * 100).toFixed(0)}%`);
   if (r.ch1 > 5) pushCex(r, 'pump', '▲', `Breakout +${r.ch1.toFixed(1)}% dalam 1 jam`, `Volume 24j ${fmtU(r.qv)}`);
   if (r.ch1 < -5) pushCex(r, 'dump', '▼', `Turun ${r.ch1.toFixed(1)}% dalam 1 jam`, `RSI 1j ${n(r.rsi).toFixed(0)}`);
 }
+const BCAT = [['all', 'Semua'], ['fav', '★ Favorit'], ['Meme', 'Meme'], ['AI', 'AI'], ['Layer1_Layer2', 'Layer 1/2'], ['defi', 'DeFi'], ['Gaming', 'Gaming'], ['RWA', 'RWA'], ['Infrastructure', 'Infrastruktur'], ['Solana', 'Ekosistem Solana'], ['BSC', 'Ekosistem BSC'], ['NFT', 'NFT'], ['Payments', 'Payments'], ['newListing', 'Listing baru'], ['Seed', 'Seed (risiko tinggi)'], ['alpha', 'Binance Alpha'], ['bStocks', 'Saham token']];
+const NONCRYPTO = t => t.includes('stablecoin') || t.includes('bStocks') || t.includes('tCommodities');
+S.bn.cat = store.get('bncat', 'all'); S.bn.fav = new Set(store.get('bnfav', [])); S.bn.alpha = [];
 async function bnInit() {
   try {
-    S.bn.list = await API.bnMemes();
-    S.bn.list.forEach(x => S.bn.rows.set(x.s, { s: x.s, b: x.b, name: x.name, price: 0 }));
-    const tk = await API.bnTicker(S.bn.list.map(x => x.s));
+    const list = await API.bnSpot();
+    list.forEach(x => S.bn.rows.set(x.s, Object.assign(S.bn.rows.get(x.s) || {}, { s: x.s, b: x.b, name: x.name, tags: x.tags, price: 0 })));
+    const tk = await API.bnTicker();
     tk.forEach(t => { const r = S.bn.rows.get(t.symbol); if (r) Object.assign(r, { price: +t.lastPrice, ch24: +t.priceChangePercent, qv: +t.quoteVolume }); });
-    $('#bnCount').textContent = S.bn.rows.size; bnWs(); await bnKl(); S.bn.ready = true; setInterval(bnKl, 60000);
-  } catch (e) { console.warn('binance', e); $('#bnB') && ($('#bnB').innerHTML = '<tr><td colspan="12" class="empty">Data Binance tidak bisa dimuat dari jaringan ini.</td></tr>'); }
+    $('#bnCount').textContent = [...S.bn.rows.values()].filter(r => !NONCRYPTO(r.tags || [])).length;
+    bnWs(); bnQueue(); S.bn.ready = true; renderAll();
+    setTimeout(() => { S.bn.live = true; }, 90000);   // signals start once first scores exist
+  } catch (e) { console.warn('binance', e); $('#bnB').innerHTML = '<tr><td class="empty">Data Binance tidak bisa dimuat dari jaringan ini.</td></tr>'; }
+  bnAlphaLoad(); setInterval(bnAlphaLoad, 60000);
 }
-async function bnKl() {
-  for (const r of S.bn.rows.values()) {
-    try { const prev = r.sc?.total ?? 0; bnRowFromKlines(r, await API.bnKlines(r.s, '1h', 120)); r.sc = bnScore(r); bnDetect(r, prev); } catch { }
-  }
-  if (curView() === 'binance') renderBn();
+async function bnAlphaLoad() { try { S.bn.alpha = await API.bnAlpha(55000); if (curView() === 'binance' && S.bn.cat === 'alpha') renderBn(); } catch { } }
+/* 1h candles for ~400 coins: a rolling queue that refreshes what is on screen first */
+function bnNext() {
+  const now = Date.now(), vis = S.bn.cat === 'alpha' ? [] : bnVisible().slice(0, 120);
+  return vis.find(r => !r.kt || now - r.kt > 60000) || [...S.bn.rows.values()].filter(r => !NONCRYPTO(r.tags || []) && n(r.qv) > 2e5).sort((a, b) => n(b.qv) - n(a.qv)).find(r => !r.kt || now - r.kt > 240000);
 }
+async function bnQueue() {
+  const r = document.hidden ? null : bnNext();
+  if (r) { r.kt = Date.now(); try { const prev = r.sc?.total ?? 0; bnRowFromKlines(r, await API.bnKlines(r.s, '1h', 120)); r.sc = bnScore(r); bnDetect(r, prev); bnDirty(); } catch { } }
+  setTimeout(bnQueue, r ? 280 : 2000);
+}
+let bnPend = false;
+function bnDirty() { if (bnPend || curView() !== 'binance' || S.bn.cat === 'alpha') return; bnPend = true; setTimeout(() => { bnPend = false; renderBn(); }, 2000); }
 function bnWs() {
   try {
-    const ws = new WebSocket('wss://data-stream.binance.vision/stream?streams=' + [...S.bn.rows.keys()].map(s => s.toLowerCase() + '@miniTicker').join('/'));
-    let pend = false;
-    ws.onmessage = e => { const d = JSON.parse(e.data).data, r = S.bn.rows.get(d.s); if (!r) return; r.prev = r.price; r.price = +d.c; r.ch24 = (d.c / d.o - 1) * 100; r.qv = +d.q; if (r.k1h) { r.ch1 = (r.price / r.k1h.at(-2).c - 1) * 100; } if (!pend && curView() === 'binance') { pend = true; setTimeout(() => { pend = false; renderBn(); }, 1500); } };
+    const ws = new WebSocket('wss://data-stream.binance.vision/ws/!miniTicker@arr');
+    ws.onmessage = e => { JSON.parse(e.data).forEach(d => { const r = S.bn.rows.get(d.s); if (!r) return; r.prev = r.price; r.price = +d.c; r.ch24 = (d.c / d.o - 1) * 100; r.qv = +d.q; if (r.k1h?.length > 1) r.ch1 = (r.price / r.k1h.at(-2).c - 1) * 100; }); bnDirty(); };
     ws.onclose = () => setTimeout(bnWs, 5000);
   } catch { }
 }
-const BK = { b: r => r.b, price: r => r.price, ch1: r => n(r.ch1), ch4: r => n(r.ch4), ch24: r => n(r.ch24), qv: r => n(r.qv), rvol: r => n(r.rvol), buy: r => n(r.buy), rsi: r => n(r.rsi), tech: r => r.tech?.rating ?? 0, total: r => r.sc?.total ?? 0 };
+const BK = { b: r => r.b, price: r => r.price, ch1: r => n(r.ch1), ch4: r => n(r.ch4), ch24: r => n(r.ch24), qv: r => n(r.qv), rvol: r => n(r.rvol), buy: r => n(r.buy), rsi: r => n(r.rsi), tech: r => r.tech?.rating ?? -1, total: r => r.sc?.total ?? -1 };
+function bnVisible() {
+  const q = ($('#bnQ')?.value || '').trim().toUpperCase(), mv = +($('#bnVol')?.value || 0), c = S.bn.cat, f = BK[S.bn.sort.k];
+  return [...S.bn.rows.values()].filter(r => {
+    const t = r.tags || [];
+    if (c === 'fav') { if (!S.bn.fav.has(r.s)) return false; }
+    else if (c === 'all') { if (NONCRYPTO(t)) return false; }
+    else if (!t.includes(c)) return false;
+    if (q && !r.b.toUpperCase().includes(q) && !(r.name || '').toUpperCase().includes(q)) return false;
+    return c === 'fav' || q || n(r.qv) >= mv;
+  }).sort((a, b) => { const x = f(a), y = f(b); return (x > y ? 1 : x < y ? -1 : 0) * S.bn.sort.d; });
+}
+const BHEAD = [['b', 'Koin'], ['price', 'Harga'], ['ch1', '1j'], ['ch4', '4j'], ['ch24', '24j'], ['qv', 'Volume 24j'], ['rvol', 'Vol relatif'], ['buy', 'Beli taker'], ['rsi', 'RSI 1j'], ['tech', 'Teknikal'], ['total', 'Skor'], ['', 'Sinyal'], ['', '']];
 function renderBn() {
-  const rows = [...S.bn.rows.values()], f = BK[S.bn.sort.k];
-  rows.sort((a, b) => { const x = f(a), y = f(b); return (x > y ? 1 : x < y ? -1 : 0) * S.bn.sort.d; });
-  document.querySelectorAll('#bnT th').forEach(th => { th.classList.toggle('s', th.dataset.bk === S.bn.sort.k && th.textContent !== 'Sinyal'); th.classList.toggle('asc', th.dataset.bk === S.bn.sort.k && S.bn.sort.d > 0); });
-  $('#bnB').innerHTML = rows.length ? rows.map(r => {
-    const fl = r.prev ? (r.price > r.prev ? 'flash-up' : r.price < r.prev ? 'flash-dn' : '') : '';
-    return `<tr class="${fl}" data-go="binance/${esc(r.s)}"><td><div class="tok"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(r.b.slice(0, 2))}</span><span><b>${esc(r.b)}</b><span class="tag bn">SPOT</span><span class="sub">${esc(r.name)}</span></span></div></td><td>$${fmtP(r.price)}</td><td>${pct(r.ch1, 2)}</td><td>${pct(r.ch4, 2)}</td><td>${pct(r.ch24, 2)}</td><td>${fmtU(r.qv)}</td><td class="${r.rvol > 2 ? 'up' : ''}">${r.rvol ? r.rvol.toFixed(2) + '×' : '—'}</td><td>${r.buy != null ? `<span class="bsr"><u style="width:${r.buy * 100}%"></u></span>${(r.buy * 100).toFixed(0)}%` : '—'}</td><td class="${r.rsi > 70 ? 'dn' : r.rsi < 30 ? 'up' : ''}">${r.rsi ? r.rsi.toFixed(0) : '—'}</td><td>${r.tech ? `<span class="vt ${r.tech.rating >= 58 ? 'b' : r.tech.rating <= 42 ? 's' : 'n'}">${r.tech.label}</span>` : '—'}</td><td><b>${r.sc?.total ?? '—'}</b></td><td>${r.sc ? `<span class="sig ${r.sc.sig[1]}">${r.sc.sig[0]}</span>` : '<span class="skel" style="display:inline-block;width:60px"></span>'}</td></tr>`;
-  }).join('') : '<tr><td colspan="12" class="empty">Memuat daftar meme coin Binance…</td></tr>';
-  const sc = rows.filter(r => r.sc), up = rows.filter(r => r.ch24 > 0).length, vol = rows.reduce((a, r) => a + n(r.qv), 0);
-  const g = [...rows].sort((a, b) => n(b.ch24) - n(a.ch24)), h = [...sc].sort((a, b) => n(b.ch1) - n(a.ch1))[0];
-  const k = [['Meme coin di Binance', rows.length, 'pair USDT bertag Meme'], ['Volume 24j', fmtU(vol), 'semua meme coin Binance'], ['Naik 24j', `${up} / ${rows.length}`, `rata-rata ${(rows.reduce((a, r) => a + n(r.ch24), 0) / (rows.length || 1)).toFixed(2)}%`], ['Top gainer 24j', g[0] ? esc(g[0].b) : '—', g[0] ? pct(g[0].ch24, 2) : ''], ['Paling kencang 1j', h ? esc(h.b) : '—', h ? pct(h.ch1, 2) : ''], ['Buy / Strong Buy', sc.filter(r => ['buy', 'sbuy'].includes(r.sc.sig[1])).length, 'dari skor 1 jam']];
-  $('#bnKpis').innerHTML = k.map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('#bnCats').innerHTML = BCAT.map(([k, l]) => `<button class="chip ${S.bn.cat === k ? 'on' : ''}" data-bcat="${k}">${l}${k === 'fav' && S.bn.fav.size ? ' ' + S.bn.fav.size : ''}</button>`).join('');
+  bnKpis();
+  if (S.bn.cat === 'alpha') return renderAlphaList();
+  $('#bnH').innerHTML = '<tr>' + BHEAD.map(([k, l]) => `<th ${k ? `data-bk="${k}"` : ''} class="${k && k === S.bn.sort.k ? 's' + (S.bn.sort.d > 0 ? ' asc' : '') : ''}">${l}</th>`).join('') + '</tr>';
+  const rows = bnVisible(), show = rows.slice(0, 600);
+  $('#bnShown').textContent = `${rows.length} koin ditampilkan`;
+  $('#bnB').innerHTML = show.length ? show.map(r => {
+    const fl = r.prev ? (r.price > r.prev ? 'flash-up' : r.price < r.prev ? 'flash-dn' : '') : '', t = r.tags || [];
+    const cat = t.includes('Meme') ? 'MEME' : t.includes('AI') ? 'AI' : t.includes('newListing') ? 'BARU' : '';
+    return `<tr class="${fl}" data-go="binance/${esc(r.s)}"><td><div class="tok"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(r.b.slice(0, 2))}</span><span><b>${esc(r.b)}</b>${cat ? `<span class="tag bn">${cat}</span>` : ''}${t.includes('Seed') ? '<span class="tag hot">SEED</span>' : ''}<span class="sub">${esc(r.name)}</span></span></div></td><td>$${fmtP(r.price)}</td><td>${pct(r.ch1, 2)}</td><td>${pct(r.ch4, 2)}</td><td>${pct(r.ch24, 2)}</td><td>${fmtU(r.qv)}</td><td class="${r.rvol > 2 ? 'up' : ''}">${r.rvol ? r.rvol.toFixed(2) + '×' : '—'}</td><td>${r.buy != null ? `<span class="bsr"><u style="width:${r.buy * 100}%"></u></span>${(r.buy * 100).toFixed(0)}%` : '—'}</td><td class="${r.rsi > 70 ? 'dn' : r.rsi < 30 ? 'up' : ''}">${r.rsi ? r.rsi.toFixed(0) : '—'}</td><td>${r.tech ? `<span class="vt ${r.tech.rating >= 58 ? 'b' : r.tech.rating <= 42 ? 's' : 'n'}">${r.tech.label}</span>` : '—'}</td><td><b>${r.sc?.total ?? '—'}</b></td><td>${r.sc ? `<span class="sig ${r.sc.sig[1]}">${r.sc.sig[0]}</span>` : '<span class="mute">menghitung…</span>'}</td><td><button class="star ${S.bn.fav.has(r.s) ? 'on' : ''}" data-bstar="${esc(r.s)}" aria-label="Favorit">★</button></td></tr>`;
+  }).join('') : `<tr><td colspan="13" class="empty">${S.bn.ready ? (S.bn.cat === 'fav' ? 'Belum ada favorit. Klik ★ pada koin.' : 'Tidak ada koin yang cocok.') : 'Memuat semua pasar Binance…'}</td></tr>`;
   $('#bnFeed').innerHTML = feedHTML(S.feed.filter(e => e.chain === 'binance').slice(0, 40)); $('#bnInfo').textContent = 'harga via WebSocket';
+}
+function bnKpis() {
+  const all = [...S.bn.rows.values()].filter(r => !NONCRYPTO(r.tags || [])), sc = all.filter(r => r.sc);
+  const vol = all.reduce((a, r) => a + n(r.qv), 0), up = all.filter(r => r.ch24 > 0).length;
+  const liq = all.filter(r => n(r.qv) >= 1e6), g = [...liq].sort((a, b) => n(b.ch24) - n(a.ch24))[0], h = liq.filter(r => r.ch1 != null).sort((a, b) => n(b.ch1) - n(a.ch1))[0];
+  const k = [['Aset di Binance Spot', all.length, `+ ${S.bn.alpha.filter(x => !x.offline).length || '…'} token Binance Alpha`], ['Volume 24j', fmtU(vol), 'semua pair USDT'], ['Naik 24j', `${up} / ${all.length}`, `${(up / (all.length || 1) * 100).toFixed(0)}% pasar hijau`], ['Top gainer 24j', g ? esc(g.b) : '—', g ? pct(g.ch24, 2) + ' · vol ≥ $1M' : ''], ['Paling kencang 1j', h ? esc(h.b) : '—', h ? pct(h.ch1, 2) : ''], ['Buy / Strong Buy', sc.filter(r => ['buy', 'sbuy'].includes(r.sc.sig[1])).length, `dari ${sc.length} koin yang sudah dinilai`]];
+  $('#bnKpis').innerHTML = k.map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+}
+function renderAlphaList() {
+  const q = ($('#bnQ')?.value || '').trim().toUpperCase(), mv = +($('#bnVol')?.value || 0);
+  const list = S.bn.alpha.filter(x => !x.offline && (!q || (x.symbol + ' ' + x.name).toUpperCase().includes(q)) && n(x.volume24h) >= Math.min(mv, 1e5)).sort((a, b) => n(b.volume24h) - n(a.volume24h));
+  $('#bnH').innerHTML = '<tr><th>Token</th><th>Chain</th><th>Harga</th><th>24j</th><th>Volume 24j</th><th>Market cap</th><th>Likuiditas</th><th>Holder</th><th>Status</th></tr>';
+  $('#bnShown').textContent = `${list.length} token Alpha aktif`;
+  $('#bnB').innerHTML = list.length ? list.slice(0, 800).map(x => `<tr data-ca="${esc(BCH[x.chainName] || '')}|${esc(x.contractAddress)}"><td><div class="tok">${avatar(x.iconUrl, x.symbol)}<span><b>${esc(x.symbol)}</b><span class="tag bn">ALPHA</span><span class="sub">${esc(x.name)}</span></span></div></td><td><span class="ch">${esc(x.chainName)}</span></td><td>$${fmtP(x.price)}</td><td>${pct(x.percentChange24h, 2)}</td><td>${fmtU(x.volume24h)}</td><td>${fmtU(x.marketCap)}</td><td>${fmtU(x.liquidity)}</td><td>${fmtN(x.holders)}</td><td style="font-family:var(--sans)">${x.listingCex ? '<span class="sig buy">Juga di Spot</span>' : '<span class="sig neutral">Alpha</span>'}</td></tr>`).join('') : '<tr><td colspan="9" class="empty">Memuat token Binance Alpha…</td></tr>';
+}
+async function openCa(chain, addr) {
+  if (!chain) return toast('Chain token ini belum didukung untuk analisis on-chain.');
+  toast('Mencari pair DEX terdalam…');
+  try { const ps = await API.tokensPairs(chain, [addr]); const p = ps.sort((a, b) => n(b.liquidity?.usd) - n(a.liquidity?.usd))[0]; if (p) go(`${chain}/${p.pairAddress}`); else toast('Pair DEX untuk token ini tidak ditemukan.'); } catch { toast('Gagal memuat data token.'); }
 }
 
 /* Binance coin deep-dive */
@@ -731,8 +751,9 @@ async function doSearch(q) {
   box.innerHTML = '<div class="empty">Mencari…</div>'; box.classList.add('on');
   try {
     const ps = (await API.search(q)).sort((a, b) => n(b.liquidity?.usd) - n(a.liquidity?.usd)).slice(0, 12);
-    const bq = q.toUpperCase(), bn = [...S.bn.rows.values()].filter(r => r.b.toUpperCase().startsWith(bq) || r.name.toUpperCase().includes(bq)).slice(0, 3);
-    box.innerHTML = bn.map(r => `<button data-go="binance/${esc(r.s)}"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(r.b.slice(0, 2))}</span><span style="flex:1"><b>${esc(r.b)}</b> <span class="mute">/USDT</span><span class="tag bn">BINANCE SPOT</span><br><small class="mute">${esc(r.name)} · data real-time Binance</small></span><span class="num" style="text-align:right">$${fmtP(r.price)}<br><small>${pct(r.ch24, 2)}</small></span></button>`).join('') + (ps.length ? ps.map(p => `<button data-go="${esc(p.chainId)}/${esc(p.pairAddress)}">${avatar(p.info?.imageUrl, p.baseToken.symbol)}<span style="flex:1"><b>${esc(p.baseToken.symbol)}</b> <span class="mute">/${esc(p.quoteToken.symbol)}</span><span class="ch">${esc(p.chainId)}</span><br><small class="mute">${esc(p.baseToken.name)} · ${esc(p.dexId)}</small></span><span class="num" style="text-align:right">$${fmtP(p.priceUsd)}<br><small class="mute">liq ${fmtU(p.liquidity?.usd)} · ${pct(p.priceChange?.h24, 0)}</small></span></button>`).join('') : (bn.length ? '' : '<div class="empty">Tidak ditemukan.</div>'));
+    const bq = q.toUpperCase(), bn = [...S.bn.rows.values()].filter(r => !NONCRYPTO(r.tags || []) && (r.b.toUpperCase().startsWith(bq) || (r.name || '').toUpperCase().includes(bq))).sort((a, b) => n(b.qv) - n(a.qv)).slice(0, 4);
+    const al = S.bn.alpha.filter(x => !x.offline && !x.listingCex && (x.symbol.toUpperCase().startsWith(bq) || x.name.toUpperCase().includes(bq))).slice(0, 3);
+    box.innerHTML = bn.map(r => `<button data-go="binance/${esc(r.s)}"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(r.b.slice(0, 2))}</span><span style="flex:1"><b>${esc(r.b)}</b> <span class="mute">/USDT</span><span class="tag bn">BINANCE SPOT</span><br><small class="mute">${esc(r.name)} · data real-time Binance</small></span><span class="num" style="text-align:right">$${fmtP(r.price)}<br><small>${pct(r.ch24, 2)}</small></span></button>`).join('') + al.map(x => `<button data-ca="${esc(BCH[x.chainName] || '')}|${esc(x.contractAddress)}">${avatar(x.iconUrl, x.symbol)}<span style="flex:1"><b>${esc(x.symbol)}</b><span class="tag bn">BINANCE ALPHA</span><span class="ch">${esc(x.chainName)}</span><br><small class="mute">${esc(x.name)}</small></span><span class="num" style="text-align:right">$${fmtP(x.price)}<br><small>${pct(x.percentChange24h, 2)}</small></span></button>`).join('') + (ps.length ? ps.map(p => `<button data-go="${esc(p.chainId)}/${esc(p.pairAddress)}">${avatar(p.info?.imageUrl, p.baseToken.symbol)}<span style="flex:1"><b>${esc(p.baseToken.symbol)}</b> <span class="mute">/${esc(p.quoteToken.symbol)}</span><span class="ch">${esc(p.chainId)}</span><br><small class="mute">${esc(p.baseToken.name)} · ${esc(p.dexId)}</small></span><span class="num" style="text-align:right">$${fmtP(p.priceUsd)}<br><small class="mute">liq ${fmtU(p.liquidity?.usd)} · ${pct(p.priceChange?.h24, 0)}</small></span></button>`).join('') : (bn.length || al.length ? '' : '<div class="empty">Tidak ditemukan di Binance maupun DEX. Coba alamat kontrak.</div>'));
   } catch { box.innerHTML = '<div class="empty">Pencarian gagal, coba lagi.</div>'; }
 }
 
@@ -750,13 +771,13 @@ const METHOD = [
   ['10 · Skor akhir & sinyal', '<p><code>Skor = 30% momentum + 20% likuiditas + 15% hype + 25–35% keamanan (+10% teknikal bila tersedia)</code>.</p><ul><li>≥ 72 Strong Buy · ≥ 60 Buy · ≥ 45 Netral · ≥ 33 Waspada · lainnya Hindari.</li></ul><p>Sinyal otomatis memicu saat skor masuk zona Strong Buy, volume 5m melonjak >3×, pair baru <1 jam dengan likuiditas >$15K, gelombang beli >3:1, breakout >8% atau dump >12% antar refresh.</p>'],
   ['11 · Smart money', '<p>Dari ~300 trade terakhir tiap pool, setiap wallet diprofilkan: total beli/jual, harga rata-rata, PnL terealisasi + belum terealisasi, ROI, frekuensi trade. Label: <b>Bot/sniper</b> (≥8 trade dengan jeda rata-rata <20 dtk, atau beli-jual <1 menit), <b>Paus</b> (volume ≥ maks($1K, 1% likuiditas)), <b>Untung ≥2×</b>, <b>Akumulasi</b>, <b>Distribusi</b>.</p><p>Pemindai berputar tiap 25 detik ke token muda (<72 jam) yang sedang pump. Jika harga pool naik ≥1.8× di jendela trade, wallet non-bot yang untung ≥2× dicatat sebagai kemenangan. Wallet dengan ≥2 kemenangan, satu kemenangan ≥5×, atau yang Anda lacak manual menjadi <b>smart money</b>; pembelian mereka dalam 15 menit terakhir memicu sinyal 🧠.</p>'],
   ['12 · Alert Telegram', '<p>Dari web: sinyal & alert dikirim lewat Bot API Telegram selama tab terbuka (token disimpan di browser). Untuk 24 jam: bot Node.js di folder <code>bot/</code> berjalan di GitHub Actions tiap ±5 menit memakai mesin skor yang sama, tanpa server.</p>'],
-  ['13 · Binance', '<p><b>Tab Binance</b>: semua pair USDT bertag Meme di Binance Spot. Harga lewat WebSocket Binance (per detik); tiap 60 detik candle 1 jam dihitung ulang: perubahan 1j/4j, volume relatif (laju jam ini ÷ rata-rata 24 jam), porsi beli taker 3 jam, RSI, EMA20/50, rating 14 indikator. <code>Skor = 35% momentum + 20% volume + 30% teknikal + 15% tren</code>.</p><p>Halaman koin Binance: order book ±1%/±2% (imbalance, spread, tembok beli/jual), transaksi live + order besar + CVD, data futures (funding, open interest, long/short top trader) jika tersedia di wilayah Anda.</p><p><b>Label di radar DEX</b>: BINANCE = sudah listing di Binance Spot; ALPHA = bisa dibeli lewat Binance Alpha. Dicocokkan lewat alamat kontrak resmi dari Binance, bukan nama.</p>'],
+  ['13 · Binance', '<p><b>Tab Binance</b>: semua pair USDT di Binance Spot (±400 aset kripto, dikelompokkan memakai tag resmi Binance: Meme, AI, Layer 1/2, DeFi, dll; stablecoin & saham token dipisah) plus seluruh token Binance Alpha. Skor dihitung bergiliran, koin yang sedang tampil didahulukan. Harga lewat WebSocket Binance (per detik); tiap 60 detik candle 1 jam dihitung ulang: perubahan 1j/4j, volume relatif (laju jam ini ÷ rata-rata 24 jam), porsi beli taker 3 jam, RSI, EMA20/50, rating 14 indikator. <code>Skor = 35% momentum + 20% volume + 30% teknikal + 15% tren</code>.</p><p>Halaman koin Binance: order book ±1%/±2% (imbalance, spread, tembok beli/jual), transaksi live + order besar + CVD, data futures (funding, open interest, long/short top trader) jika tersedia di wilayah Anda.</p><p><b>Label di radar DEX</b>: BINANCE = sudah listing di Binance Spot; ALPHA = bisa dibeli lewat Binance Alpha. Dicocokkan lewat alamat kontrak resmi dari Binance, bukan nama.</p>'],
   ['Batasan', '<p>Semua data berasal dari API publik gratis dan dapat tertunda beberapa detik. Skor adalah alat penyaring, bukan rekomendasi investasi. Meme coin bisa kehilangan 100% nilainya dalam hitungan menit.</p>']
 ];
 $('#methodBox').innerHTML = METHOD.map(([h, b]) => `<div class="panel"><h2 style="margin-bottom:8px">${h}</h2>${b}</div>`).join('');
 
 /* ───────── routing ───────── */
-const curView = () => { const h = location.hash.slice(1); if (h.startsWith('token')) return 'token'; return ['radar', 'binance', 'heatmap', 'signals', 'smart', 'watch', 'alerts', 'method'].includes(h) ? h : 'radar'; };
+const curView = () => { const h = location.hash.slice(1); if (h.startsWith('token')) return 'token'; return ['radar', 'binance', 'heatmap', 'signals', 'smart', 'watch', 'alerts', 'method'].includes(h) ? h : 'binance'; };
 function route() {
   const h = location.hash.slice(1), v = curView();
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + v));
@@ -769,6 +790,9 @@ const go = s => { const [c, p] = s.split('/'); location.hash = `token/${c}/${p}`
 
 /* ───────── events ───────── */
 document.addEventListener('click', e => {
+  const bc = e.target.closest('[data-bcat]'); if (bc) { S.bn.cat = bc.dataset.bcat; store.set('bncat', S.bn.cat); renderBn(); return; }
+  const bs = e.target.closest('[data-bstar]'); if (bs) { e.stopPropagation(); const k = bs.dataset.bstar; S.bn.fav.has(k) ? S.bn.fav.delete(k) : S.bn.fav.add(k); store.set('bnfav', [...S.bn.fav]); renderBn(); toast(S.bn.fav.has(k) ? `${esc(k.replace(/USDT$/, ''))} masuk favorit: sinyalnya selalu dikirim ke Telegram.` : 'Dihapus dari favorit.'); return; }
+  const ca = e.target.closest('[data-ca]'); if (ca) { const [c, a] = ca.dataset.ca.split('|'); openCa(c, a); return; }
   const st = e.target.closest('[data-star]');
   if (st) { e.stopPropagation(); const r = S.rows.get(st.dataset.star); const [c, a] = st.dataset.star.split(':'); const w = S.watch.find(x => keyOf(x.chain, x.addr) === st.dataset.star); toggleWatch(c, r?.pair.baseToken.address || w?.addr || a, r?.pair.pairAddress || w?.pair, r?.pair.baseToken.symbol || w?.sym, r?.pair.info?.imageUrl || w?.img); return; }
   const g = e.target.closest('[data-go]'); if (g && !e.target.closest('a')) { go(g.dataset.go); return; }
@@ -800,6 +824,7 @@ $('#q').addEventListener('input', e => { clearTimeout(sTimer); sTimer = setTimeo
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { const b = $('#sres button'); if (b) go(b.dataset.go); } if (e.key === 'ArrowDown') { e.preventDefault(); $('#sres button')?.focus(); } });
 $('#sres').addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); } if (e.key === 'ArrowUp') { e.preventDefault(); (e.target.previousElementSibling || $('#q')).focus(); } });
 ['#fLiq', '#fAge', '#fSig'].forEach(s => $(s).addEventListener('change', renderRadar));
+$('#bnQ').addEventListener('input', () => renderBn()); $('#bnVol').addEventListener('change', () => renderBn());
 $('#fSort').addEventListener('change', e => { const k = e.target.value; S.sort = { k, d: k === 'age' ? 1 : -1 }; renderRadar(); });
 $('#interval').addEventListener('change', e => { S.interval = +e.target.value; store.set('interval', S.interval); startLoops(); });
 $('#clearSig').addEventListener('click', () => { S.feed = []; renderAll(); });

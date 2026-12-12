@@ -96,5 +96,30 @@ const AN = (() => {
     const label = rating >= 75 ? 'Strong Buy' : rating >= 58 ? 'Buy' : rating > 42 ? 'Netral' : rating > 25 ? 'Sell' : 'Strong Sell';
     return { rows, buy, sell, neutral, rating, label, atr: at[i], rsi: r[i], series: { e9, e21, e50, bb, vw, r, md, su } };
   }
-  return { base, score, technical };
+  /* Binance (CEX) coins: metrics from 1h candles + score */
+  const clamp100 = x => Math.max(0, Math.min(100, x));
+  function bnScore(r) {
+    const why = [];
+    const mom = clamp100(0.3 * sq(r.ch1, 3) + 0.3 * sq(r.ch4, 6) + 0.2 * sq(r.ch24, 12) + 0.2 * sq((r.buy ?? .5) - .5, .08));
+    const vol = clamp100(sq(Math.log(r.rvol || 1), 0.6));
+    const tech = r.tech?.rating ?? 50, trend = r.ema50 ? (r.price > r.ema50 ? (r.ema20 > r.ema50 ? 80 : 60) : (r.ema20 < r.ema50 ? 20 : 40)) : 50;
+    const total = Math.round(.35 * mom + .2 * vol + .3 * tech + .15 * trend);
+    if (r.rvol > 2) why.push(['good', `Volume jam ini ${r.rvol.toFixed(1)}× rata-rata 24 jam`]);
+    if (r.buy > .56) why.push(['good', `Taker membeli ${(r.buy * 100).toFixed(0)}% volume 3 jam terakhir`]); if (r.buy < .44) why.push(['bad', `Taker menjual dominan: beli hanya ${(r.buy * 100).toFixed(0)}%`]);
+    if (r.rsi > 75) why.push(['bad', `RSI 1j ${r.rsi.toFixed(0)}: overbought, rawan koreksi`]); if (r.rsi < 30) why.push(['mid', `RSI 1j ${r.rsi.toFixed(0)}: oversold, potensi pantulan`]);
+    why.push([trend >= 60 ? 'good' : trend <= 40 ? 'bad' : 'mid', trend >= 60 ? 'Harga di atas EMA50 1j (uptrend)' : trend <= 40 ? 'Harga di bawah EMA50 1j (downtrend)' : 'Tren campuran']);
+    if (r.tech) why.push([tech >= 60 ? 'good' : tech <= 40 ? 'bad' : 'mid', `Rating teknikal 1j ${r.tech.label} (${r.tech.buy} beli · ${r.tech.neutral} netral · ${r.tech.sell} jual)`]);
+    const sig = total >= 72 ? ['Strong Buy', 'sbuy'] : total >= 60 ? ['Buy', 'buy'] : total >= 42 ? ['Netral', 'neutral'] : total >= 30 ? ['Lemah', 'caution'] : ['Sell', 'avoid'];
+    return { mom: Math.round(mom), vol: Math.round(vol), tech, trend, total, sig, why };
+  }
+  function bnMetrics(r, k) {
+    if (!k?.length) return; const c = k.map(x => x.c), L = k.length - 1;
+    r.ch1 = (c[L] / c[L - 1] - 1) * 100; r.ch4 = (c[L] / c[Math.max(0, L - 4)] - 1) * 100;
+    const prev = k.slice(-25, -1), avg = prev.reduce((a, x) => a + x.v, 0) / (prev.length || 1);
+    const frac = Math.min(1, Math.max(.15, (Date.now() / 1000 - k[L].t) / 3600));
+    r.rvol = avg ? (k[L].v / frac) / avg : 1;
+    const l3 = k.slice(-3); r.buy = l3.reduce((a, x) => a + x.tb, 0) / (l3.reduce((a, x) => a + x.v, 0) || 1);
+    r.rsi = TA.rsi(c).at(-1); r.ema20 = TA.ema(c, 20).at(-1); r.ema50 = TA.ema(c, 50).at(-1); r.tech = AN.technical(k); r.k1h = k;
+  }
+  return { base, score, technical, bnScore, bnMetrics };
 })();

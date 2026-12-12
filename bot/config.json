@@ -7,5 +7,12 @@
   "watchTokens": [],
   "trackWallets": [],
   "smartTokensPerRun": 8,
-  "maxMessagesPerRun": 15
+  "maxMessagesPerRun": 20,
+  "binance": {
+    "enabled": true,
+    "minQuoteVolume": 2000000,
+    "maxCoins": 150,
+    "categories": [],
+    "favorites": []
+  }
 }
