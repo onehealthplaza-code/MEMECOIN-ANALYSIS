@@ -84,5 +84,26 @@ const API = (() => {
     }
     return null;
   }
-  return { get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
+  /* ── Binance (spot data API is CORS-open; futures may be geo-restricted for some regions) ── */
+  const BN = 'https://data-api.binance.vision/api/v3', BW = 'https://www.binance.com/bapi';
+  const bnMemes = () => get(`${BW}/asset/v2/public/asset-service/product/get-products?includeEtf=true`, 6e5)
+    .then(d => (d.data || []).filter(x => x.q === 'USDT' && x.st === 'TRADING' && (x.tags || []).includes('Meme')).map(x => ({ s: x.s, b: x.b, name: x.an, cs: +x.cs || 0 })));
+  const bnAlpha = () => get(`${BW}/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list`, 6e5).then(d => d.data || []);
+  const bnKlines = (sym, tf, limit = 300) => get(`${BN}/klines?symbol=${sym}&interval=${tf}&limit=${limit}`, 5000)
+    .then(a => a.map(r => ({ t: r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7], tb: +r[10] })));
+  const bnDepth = sym => get(`${BN}/depth?symbol=${sym}&limit=500`, 2000);
+  const bnTicker = syms => get(`${BN}/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`, 5000);
+  async function bnFutures(base) {
+    const F = 'https://fapi.binance.com', cands = [base + 'USDT', '1000' + base + 'USDT'];
+    let only400 = true;
+    for (const s of cands) {
+      try {
+        const pi = await get(`${F}/fapi/v1/premiumIndex?symbol=${s}`, 3e4);
+        const [oi, ls] = await Promise.all([get(`${F}/futures/data/openInterestHist?symbol=${s}&period=1h&limit=25`, 6e4).catch(() => []), get(`${F}/futures/data/topLongShortPositionRatio?symbol=${s}&period=1h&limit=2`, 6e4).catch(() => [])]);
+        return { sym: s, funding: +pi.lastFundingRate * 100, next: pi.nextFundingTime, mark: +pi.markPrice, oiNow: +(oi.at(-1)?.sumOpenInterestValue || 0), oi24: +(oi[0]?.sumOpenInterestValue || 0), ls: +(ls.at(-1)?.longShortRatio || 0) };
+      } catch (e) { if (!/^400 /.test(e.message)) only400 = false; }   // 400 = no such contract; a geo-block (451) reaches the browser as a CORS failure
+    }
+    return only400 ? null : { blocked: true };
+  }
+  return { bnMemes, bnAlpha, bnKlines, bnDepth, bnTicker, bnFutures, get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
 })();

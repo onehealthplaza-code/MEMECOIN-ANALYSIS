@@ -16,6 +16,7 @@ Platform web statis (HTML + CSS + JavaScript murni, tanpa build dan tanpa backen
 - **Halaman token**: chart candlestick + EMA/Bollinger/VWAP/Supertrend/proyeksi Monte Carlo, RSI & MACD, 14 indikator voting, order flow, trade live + deteksi paus, keamanan kontrak, distribusi holder, simulasi slippage, statistik (volatilitas, ATR, drawdown, Sharpe/Sortino), Fibonacci & support/resistance.
 - **Heatmap**, **feed sinyal otomatis**, **watchlist**, **alert** (notifikasi browser + bunyi).
 - **Smart money**: profil setiap wallet dari transaksi on-chain (bot/sniper, paus, untung ≥2×, akumulasi, distribusi, PnL & ROI), belajar otomatis dari token yang pump, lacak wallet manual, sinyal 🧠 saat wallet pintar membeli.
+- **Binance**: tab khusus meme coin Binance Spot (harga per detik via WebSocket, skor, order book, order besar, futures) + label BINANCE/ALPHA di radar DEX dan panduan *Beli di mana?* di tiap token.
 - **Alert Telegram**: dari web (selama tab terbuka) dan dari bot 24 jam di GitHub Actions.
 
 ## Bot Telegram 24 jam (GitHub Actions, gratis)

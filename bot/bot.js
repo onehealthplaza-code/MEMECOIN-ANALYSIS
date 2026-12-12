@@ -37,12 +37,16 @@ async function tg(text) {
   }
 }
 const ICON = { score: '⭐', vol: '⚡', new: '🆕', buy: '🟢', pump: '🚀', dump: '🔻', risk: '⚠️', smart: '🧠', watch: '👀' };
-const msg = (p, sc, type, title, detail) => `${ICON[type]} <b>${esc(p.baseToken.symbol)}</b> · ${esc(p.chainId)}\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(p.priceUsd)} · 5m ${n(p.priceChange?.m5).toFixed(1)}% · 1j ${n(p.priceChange?.h1).toFixed(1)}%\n💧 Liq ${fmtU(p.liquidity?.usd)} · MC ${fmtU(p.marketCap || p.fdv)} · Vol 24j ${fmtU(p.volume?.h24)}\n📊 Skor ${sc.total} (${sc.sig[0]}) · Risiko ${sc.risk}\n<code>${esc(p.baseToken.address)}</code>\n<a href="${esc(cfg.appUrl)}#token/${esc(p.chainId)}/${esc(p.pairAddress)}">Analisis MemeScope</a> · <a href="${esc(p.url)}">DexScreener</a>`;
+let ALPHA = new Map();
+const BCH = { BSC: 'bsc', Solana: 'solana', Base: 'base', Ethereum: 'ethereum', Arbitrum: 'arbitrum' };
+const bnLine = p => { const b = ALPHA.get(keyOf(p.chainId, p.baseToken.address)); return b?.spot ? `\n🟡 Ada di Binance Spot (${esc(b.cex)}/USDT)` : b?.alpha ? '\n🟡 Bisa dibeli via Binance Alpha' : ''; };
+const msg = (p, sc, type, title, detail) => `${ICON[type]} <b>${esc(p.baseToken.symbol)}</b> · ${esc(p.chainId)}\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(p.priceUsd)} · 5m ${n(p.priceChange?.m5).toFixed(1)}% · 1j ${n(p.priceChange?.h1).toFixed(1)}%\n💧 Liq ${fmtU(p.liquidity?.usd)} · MC ${fmtU(p.marketCap || p.fdv)} · Vol 24j ${fmtU(p.volume?.h24)}\n📊 Skor ${sc.total} (${sc.sig[0]}) · Risiko ${sc.risk}${bnLine(p)}\n<code>${esc(p.baseToken.address)}</code>\n<a href="${esc(cfg.appUrl)}#token/${esc(p.chainId)}/${esc(p.pairAddress)}">Analisis MemeScope</a> · <a href="${esc(p.url)}">DexScreener</a>`;
 
 async function run() {
   const st = load(); st.rows ||= {}; st.lastSig ||= {}; st.smart ||= {}; st.seen ||= {};
   const firstRun = !Object.keys(st.rows).length;
   (cfg.trackWallets || []).forEach(w => { const a = w.address || w; const s = st.smart[a] ||= { addr: a, chain: w.chain || 'solana', wins: [], first: Date.now() }; s.manual = true; });
+  try { ALPHA = new Map(); (await API.bnAlpha()).forEach(x => { const c = BCH[x.chainName]; if (c && x.contractAddress && (x.listingCex || !x.offline)) ALPHA.set(keyOf(c, x.contractAddress), { spot: !!x.listingCex, alpha: !x.offline, cex: x.cexCoinName || x.symbol }); }); } catch { }
   // 1) discovery
   const seeds = new Map(), add = (c, a, src) => c && a && (cfg.chains.includes(c) || src === 'watch') && seeds.set(keyOf(c, a), { c, a });
   (await API.discovery().catch(() => [])).forEach(x => add(x.chain, x.addr, x.src));
