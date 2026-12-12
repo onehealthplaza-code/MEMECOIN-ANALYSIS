@@ -26,7 +26,7 @@
   </div>
   <div class="ticker"><div class="track" id="ticker"></div></div>
   <nav class="tabs" id="tabs">
-    <a href="#binance" data-v="binance">Binance<span class="c" id="bnCount">0</span></a>
+    <a href="#binance" data-v="binance">Pasar<span class="c" id="bnCount">0</span></a>
     <a href="#radar" data-v="radar">Radar DEX</a>
     <a href="#heatmap" data-v="heatmap">Heatmap</a>
     <a href="#signals" data-v="signals">Sinyal<span class="c" id="sigCount">0</span></a>
@@ -70,17 +70,19 @@
 
   <!-- BINANCE -->
   <section class="view" id="v-binance">
-    <h1 id="bnTitle">Semua aset di Binance, siap di-trade</h1>
-    <p class="lead">Setiap koin yang listing di Binance Spot (pair USDT) plus seluruh token Binance Alpha, dengan harga per detik dari WebSocket Binance, momentum 1j/4j/24j, lonjakan volume, tekanan beli taker, RSI dan rating teknikal 1 jam. Klik koin untuk order book, order besar, futures dan tombol langsung ke Binance.</p>
+    <h1 id="bnTitle">Semua pasar: crypto, saham, komoditas, forex</h1>
+    <p class="lead">Semua yang bisa di-trade di Binance: Spot, Futures, dan kontrak TradFi (saham AS &amp; Asia, emas, perak, minyak, gas, forex, ETF), plus Binance Alpha. Untuk pembanding ada pasar yang tidak ada di Binance (indeks, EUR/JPY/GBP, kurs ECB termasuk USD/IDR). Tiap aset dapat skor, RSI, rating teknikal dan funding. Klik aset untuk chart, order book dan tombol langsung ke Binance.</p>
+    <div class="tfs mkts" id="bnMkts" role="tablist"></div>
+    <p class="note" id="bnNote" style="margin:8px 0 14px"></p>
     <div class="kpis" id="bnKpis"></div>
     <div class="radar">
       <div class="panel">
         <div class="ph"><div class="chips" id="bnCats"></div></div>
-        <div class="ph"><div class="filters"><input id="bnQ" class="bnq" placeholder="Cari koin Binance…" aria-label="Cari koin Binance"><label>Volume min <select id="bnVol"><option value="0" selected>Semua</option><option value="1000000">$1M</option><option value="10000000">$10M</option><option value="100000000">$100M</option></select></label></div><small class="mute" id="bnShown"></small></div>
+        <div class="ph"><div class="filters"><input id="bnQ" class="bnq" placeholder="Cari aset: BTC, NVDA, emas, IDR…" aria-label="Cari aset"><label>Volume min <select id="bnVol"><option value="0" selected>Semua</option><option value="1000000">$1M</option><option value="10000000">$10M</option><option value="100000000">$100M</option></select></label></div><small class="mute" id="bnShown"></small></div>
         <div class="tbl"><table id="bnT"><thead id="bnH"></thead><tbody id="bnB"></tbody></table></div>
       </div>
       <aside class="panel">
-        <div class="ph"><h2>Sinyal Binance</h2><small class="mute" id="bnInfo"></small></div>
+        <div class="ph"><h2>Sinyal pasar</h2><small class="mute" id="bnInfo"></small></div>
         <div class="feed" id="bnFeed"></div>
       </aside>
     </div>

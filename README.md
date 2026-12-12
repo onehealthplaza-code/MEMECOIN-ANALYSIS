@@ -62,3 +62,17 @@ Bisa juga di Netlify, Vercel, Cloudflare Pages atau GitHub Pages: cukup unggah f
 - `bot/bot.js`, `bot/config.json`, `.github/workflows/telegram-bot.yml`: bot Telegram headless
 
 Bukan nasihat keuangan. Meme coin sangat berisiko.
+
+## Semua pasar (tab **Pasar**)
+
+| Tab | Isi | Sumber |
+|---|---|---|
+| Crypto Spot | ±400 koin Binance Spot (USDT) | Binance Spot |
+| Crypto Futures | ±520 kontrak perpetual | Binance Futures |
+| Saham | Saham AS & Asia (TradFi perp) + token saham Spot | Binance; pembanding Hyperliquid |
+| Komoditas | Emas, perak, platinum, paladium, tembaga, minyak, gas + PAXG/XAUT | Binance; pembanding Hyperliquid |
+| Forex | USD/BRL (Binance), EUR/JPY/GBP (Hyperliquid), 30 kurs ECB harian termasuk USD/IDR | Binance, Hyperliquid, ECB |
+| Indeks & ETF | QQQ, SPY, SOXL, EWY, … + S&P 500, Nikkei, KOSPI | Binance; pembanding Hyperliquid |
+| Binance Alpha | Token on-chain di Binance Alpha | Binance |
+
+Bot Telegram juga memindai kontrak TradFi Binance Futures (bagian `futures` di `bot/config.json`; `"crypto": true` untuk ikut memindai perp kripto).

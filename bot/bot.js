@@ -126,6 +126,34 @@ async function run() {
       console.log(`Binance: ${coins.length} koin dipindai`);
     } catch (e) { console.error('Binance:', e.message); }
   }
+  // 5b) Binance Futures: TradFi perpetuals (stocks, gold, oil, FX, ETFs) and optionally crypto perps
+  const FC = cfg.futures || {};
+  if (FC.enabled !== false) {
+    try {
+      const info = await API.fInfo(), tick = await API.fTicker(), tk = Object.fromEntries(tick.map(t => [t.symbol, t]));
+      const fund = Object.fromEntries((await API.fPremium().catch(() => [])).map(p => [p.symbol, +p.lastFundingRate * 100]));
+      const favs = new Set((FC.favorites || []).map(x => x.toUpperCase().replace(/USDT$/, '') + 'USDT'));
+      const KIND = x => x.type === 'COMMODITY' ? 'Komoditas' : x.type === 'FX' ? 'Forex' : x.type === 'PREMARKET' ? 'Pre-IPO' : /EQUITY/.test(x.type) ? 'Saham' : 'Crypto Futures';
+      const list = info.filter(x => tk[x.s] && (favs.has(x.s) || ((x.tradfi ? FC.tradfi !== false : FC.crypto === true) && +tk[x.s].quoteVolume >= (FC.minQuoteVolume ?? 2e7))))
+        .sort((a, b) => favs.has(b.s) - favs.has(a.s) || +tk[b.s].quoteVolume - +tk[a.s].quoteVolume).slice(0, FC.maxContracts ?? 80);
+      st.fut ||= {};
+      for (const x of list) {
+        let k; try { k = await API.fKlines(x.s, '1h', 120); } catch { continue; }
+        const t = tk[x.s], r = { s: x.s, b: x.b, price: +t.lastPrice, ch24: +t.priceChangePercent, qv: +t.quoteVolume };
+        AN.bnMetrics(r, k); const sc = AN.bnScore(r), prev = st.fut[x.s], fav = favs.has(x.s), big = x.tradfi ? 2.5 : 5;
+        const fsig = (type, title, detail) => { const id = 'f:' + x.s + type; if (!S[type] || Date.now() - (st.lastSig[id] || 0) < 90 * 60e3) return; st.lastSig[id] = Date.now();
+          out.push({ pri: fav ? 0 : { score: 2, pump: 3, vol: 4, dump: 6 }[type], text: `${ICON[type]} <b>${esc(x.b)}</b> · Binance Futures · ${KIND(x)}${fav ? ' ★' : ''}\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(r.price)} · 1j ${r.ch1.toFixed(2)}% · 4j ${r.ch4.toFixed(2)}% · 24j ${r.ch24.toFixed(2)}%\n📊 Skor ${sc.total} (${sc.sig[0]}) · RSI 1j ${r.rsi.toFixed(0)} · funding ${(fund[x.s] ?? 0).toFixed(4)}%\n<a href="${esc(cfg.appUrl)}#token/bfut/${esc(x.s)}">Analisis MemeScope</a> · <a href="https://www.binance.com/en/futures/${esc(x.s)}">Trade di Binance Futures</a>` }); };
+        if (prev && !firstRun) {
+          if (sc.total >= cfg.minScoreStrongBuy && prev.total < cfg.minScoreStrongBuy) fsig('score', `Masuk zona Strong Buy · skor ${sc.total}`, `Momentum ${sc.mom} · teknikal ${sc.tech} · volume relatif ${r.rvol.toFixed(1)}×`);
+          if (r.rvol > 3 && r.ch1 > 0.3) fsig('vol', `Lonjakan volume ${r.rvol.toFixed(1)}× rata-rata`, `Taker membeli ${(r.buy * 100).toFixed(0)}% volume 3 jam`);
+          if (r.ch1 > big) fsig('pump', `Breakout +${r.ch1.toFixed(1)}% dalam 1 jam`, `RSI 1j ${r.rsi.toFixed(0)}`);
+          if (r.ch1 < -big) fsig('dump', `Turun ${r.ch1.toFixed(1)}% dalam 1 jam`, `RSI 1j ${r.rsi.toFixed(0)}`);
+        }
+        st.fut[x.s] = { total: sc.total, t: Date.now() };
+      }
+      console.log(`Binance Futures: ${list.length} kontrak dipindai`);
+    } catch (e) { console.error('Binance Futures:', e.message); }
+  }
   // 6) send + persist
   out.sort((a, b) => a.pri - b.pri);
   for (const m of out.slice(0, cfg.maxMessagesPerRun)) await tg(m.text);
