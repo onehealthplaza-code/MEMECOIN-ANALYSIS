@@ -100,7 +100,7 @@ const AN = (() => {
   const clamp100 = x => Math.max(0, Math.min(100, x));
   function bnScore(r) {
     const why = [];
-    const mom = clamp100(0.3 * sq(r.ch1, 3) + 0.3 * sq(r.ch4, 6) + 0.2 * sq(r.ch24, 12) + 0.2 * sq((r.buy ?? .5) - .5, .08));
+    const z = v => (isFinite(v) ? +v : 0), mom = clamp100(0.3 * sq(z(r.ch1), 3) + 0.3 * sq(z(r.ch4), 6) + 0.2 * sq(z(r.ch24), 12) + 0.2 * sq(z(r.buy ?? .5) - .5, .08));
     const vol = clamp100(sq(Math.log(r.rvol || 1), 0.6));
     const tech = r.tech?.rating ?? 50, trend = r.ema50 ? (r.price > r.ema50 ? (r.ema20 > r.ema50 ? 80 : 60) : (r.ema20 < r.ema50 ? 20 : 40)) : 50;
     const total = Math.round(.35 * mom + .2 * vol + .3 * tech + .15 * trend);

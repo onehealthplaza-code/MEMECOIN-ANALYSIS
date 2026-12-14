@@ -224,9 +224,10 @@ const MK = {
   spot: { route: 'binance', pre: '', tag: 'BINANCE SPOT', lbl: 'Binance Spot' },
   fut: { route: 'bfut', pre: 'F:', tag: 'BINANCE FUTURES', lbl: 'Binance Futures' },
   hl: { route: 'hl', pre: 'H:', tag: 'HYPERLIQUID', lbl: 'Hyperliquid' },
-  fx: { route: 'fx', pre: 'X:', tag: 'KURS ECB', lbl: 'Kurs ECB' }
+  fx: { route: 'fx', pre: 'X:', tag: 'KURS ECB', lbl: 'Kurs ECB' },
+  dx: { route: 'dx', pre: 'M:', tag: 'INDEKS DOLAR (DXY)', lbl: 'DXY' }
 };
-const ROUTE2M = { binance: 'spot', bfut: 'fut', hl: 'hl', fx: 'fx' };
+const ROUTE2M = { binance: 'spot', bfut: 'fut', hl: 'hl', fx: 'fx', dx: 'dx', mx: 'mx' };
 const rowKey = (m, s) => MK[m].pre + s;
 const rowRoute = r => `${MK[r.m].route}/${r.s}`;
 const onBinance = r => r.m === 'spot' || r.m === 'fut';
@@ -263,6 +264,7 @@ const NAMES = { XAU: 'Emas (Gold)', XAG: 'Perak (Silver)', XPT: 'Platinum', XPD:
 const REGION = { EQUITY: 'US', HK_EQUITY: 'HK', KR_EQUITY: 'KR', TW_EQUITY: 'TW', CN_EQUITY: 'CN', PREMARKET: 'preipo' };
 const GRPL = { US: 'Saham AS', HK: 'Saham Hong Kong', KR: 'Saham Korea', TW: 'Saham Taiwan', CN: 'Saham China', preipo: 'Pre-IPO', spot: 'Token di Spot', hl: 'Bukan di Binance', metal: 'Logam', energy: 'Energi', etf: 'ETF', bn: 'Binance', ecb: 'Kurs ECB' };
 const NONCRYPTO = t => t.includes('stablecoin') || t.includes('bStocks') || t.includes('tCommodities');
+const WS_STABLE = new Set(['USDC', 'FDUSD', 'TUSD', 'USDP', 'DAI', 'EUR', 'USD1', 'RLUSD', 'BFUSD', 'XUSD', 'USDE', 'AEUR', 'EURI', 'PYUSD', 'BUSD', 'U']);
 const isCrypto = r => r.cls === 'crypto' || r.cls === 'fut';
 S.bn.cat = store.get('bncat', 'all'); S.bn.mkt = store.get('bnmkt', 'crypto'); if (!CATS[S.bn.mkt] && S.bn.mkt !== 'alpha') S.bn.mkt = 'crypto';
 S.bn.fav = new Set(store.get('bnfav', [])); S.bn.alpha = []; S.bn.err = {};
@@ -295,13 +297,13 @@ async function bnInit() {
     tk.forEach(t => { const r = S.bn.rows.get(t.symbol); if (r) Object.assign(r, { price: +t.lastPrice, ch24: +t.priceChangePercent, qv: +t.quoteVolume }); });
     bnWs(); bnQueue(); S.bn.ready = true; bnCount(); renderAll();
     setTimeout(() => { S.bn.live = true; }, 90000);   // signals start once first scores exist
-  } catch (e) { console.warn('binance', e); S.bn.err.spot = true; renderAll(); }
+  } catch (e) { console.warn('binance', e); S.bn.err.spot = true; S.bn.wsBuild = true; S.bn.lite = true; bnWs(); renderAll(); }
   bnAlphaLoad(); setInterval(bnAlphaLoad, 60000);
   futInit(); hlInit(); fxInit();
   setInterval(() => { if (!document.hidden && S.bn.hlOk) hlInit(); }, 30000);
   setInterval(futFunding, 60000);
 }
-const bnCount = () => { $('#bnCount').textContent = [...S.bn.rows.values()].filter(r => r.cls !== 'stable').length; };
+const bnCount = () => { $('#bnCount').textContent = [...S.bn.rows.values()].filter(r => r.cls !== 'stable' && r.cls !== 'mx').length; };
 async function bnAlphaLoad() { try { S.bn.alpha = await API.bnAlpha(55000); if (curView() === 'binance' && S.bn.mkt === 'alpha') renderBn(); } catch { } }
 async function futInit() {
   try {
@@ -371,7 +373,7 @@ async function fxInit() {
 
 /* 1h candles: one rolling queue over every market, refreshing what is on screen first */
 let hlLast = 0;
-const KLF = { spot: r => API.bnKlines(r.s, '1h', 120), fut: r => API.fKlines(r.s, '1h', 120), hl: r => API.hlKlines(r.s, '1h', 120) };
+const KLF = { spot: r => API.bnKlines(r.s, '1h', 120), fut: r => API.fKlines(r.s, '1h', 120), hl: r => API.hlKlines(r.s, '1h', 120), dx: () => dxyKlines('1h') };
 function bnNext() {
   const now = Date.now(), hlOk = now - hlLast > 1500, ok = r => r.m !== 'fx' && (r.m !== 'hl' || hlOk);
   const vis = S.bn.mkt === 'alpha' ? [] : bnVisible().slice(0, 120);
@@ -383,11 +385,11 @@ async function bnQueue() {
   setTimeout(bnQueue, r ? 250 : 2000);
 }
 let bnPend = false;
-function bnDirty(now) { if (bnPend || curView() !== 'binance' || S.bn.mkt === 'alpha') return; bnPend = true; setTimeout(() => { bnPend = false; renderBn(); }, now ? 50 : 2000); }
+function bnDirty(now) { if (S.bn.cntDirty) { S.bn.cntDirty = false; bnCount(); } if (bnPend || curView() !== 'binance' || S.bn.mkt === 'alpha') return; bnPend = true; setTimeout(() => { bnPend = false; renderBn(); }, now ? 50 : 2000); }
 function bnWs() {
   try {
     const ws = new WebSocket('wss://data-stream.binance.vision/ws/!miniTicker@arr');
-    ws.onmessage = e => { JSON.parse(e.data).forEach(d => { const r = S.bn.rows.get(d.s); if (!r) return; r.prev = r.price; r.price = +d.c; r.ch24 = (d.c / d.o - 1) * 100; r.qv = +d.q; if (r.k1h?.length > 1) r.ch1 = (r.price / r.k1h.at(-2).c - 1) * 100; }); bnDirty(); };
+    ws.onmessage = e => { JSON.parse(e.data).forEach(d => { let r = S.bn.rows.get(d.s); if (!r) { if (!S.bn.wsBuild || !/USDT$/.test(d.s)) return; const b = d.s.slice(0, -4); r = mrow(d.s, { m: 'spot', s: d.s, b, name: b, tags: [], cls: WS_STABLE.has(b) ? 'stable' : 'crypto', grp: '' }); S.bn.ready = true; S.bn.err.spot = false; S.bn.cntDirty = true; } r.prev = r.price; r.price = +d.c; r.ch24 = (d.c / d.o - 1) * 100; r.qv = +d.q; if (r.k1h?.length > 1) r.ch1 = (r.price / r.k1h.at(-2).c - 1) * 100; }); bnDirty(); };
     ws.onclose = () => setTimeout(bnWs, 5000);
   } catch { }
 }
@@ -451,48 +453,69 @@ async function openCa(chain, addr) {
 }
 
 /* ── asset deep-dive (any market) ── */
-const KL = { spot: (t, tf) => API.bnKlines(t.pairAddr, tf), fut: (t, tf) => API.fKlines(t.pairAddr, tf), hl: (t, tf) => API.hlKlines(t.pairAddr, tf), fx: t => Promise.resolve(S.bn.rows.get(t.key)?.kd || []) };
+const KL = { spot: (t, tf) => API.bnKlines(t.pairAddr, tf), fut: (t, tf) => API.fKlines(t.pairAddr, tf), hl: (t, tf) => API.hlKlines(t.pairAddr, tf), fx: t => Promise.resolve(S.bn.rows.get(t.key)?.kd || []), dx: (t, tf) => dxyKlines(tf) };
+/* instrument pages (#btc, #gold, #dxy): pick the first source this network can reach */
+const INST = { btc: { name: 'Bitcoin', b: 'BTC' }, gold: { name: 'Emas (XAU)', b: 'GOLD' }, dxy: { name: 'Indeks Dolar AS', b: 'DXY' } };
+async function mxResolve(id) {
+  mxLive();
+  if (id === 'btc') { try { await API.bnTicker(['BTCUSDT']); return ['binance', 'BTCUSDT']; } catch { return ['hl', 'BTC']; } }
+  if (id === 'gold') { try { await API.fTicker('XAUUSDT'); MX.goldMode = 'bn'; return ['bfut', 'XAUUSDT']; } catch { MX.goldMode = 'hl'; return ['hl', 'xyz:GOLD']; } }
+  await mxEcb(); return ['dx', 'DXY'];
+}
 async function openCex(route, sym) {
-  const m = ROUTE2M[route] || 'spot', key = rowKey(m, sym);
+  let mx = null;
+  if (route === 'mx') {
+    mx = sym; $('#tokenRoot').innerHTML = '<div class="panel"><div class="skel" style="width:40%;height:28px"></div><br><div class="skel" style="height:360px"></div></div>';
+    try { [route, sym] = await mxResolve(mx); } catch { $('#tokenRoot').innerHTML = '<div class="panel empty">Data instrumen ini tidak bisa dimuat dari jaringan Anda. Coba refresh.</div>'; return; }
+    if (curView() !== mx) return;
+    const m0 = ROUTE2M[route], k0 = 'M:' + mx;
+    mrow(k0, { m: m0, s: sym, b: INST[mx].b, name: INST[mx].name, cls: 'mx', price: MX.i[mx].price || S.bn.rows.get(k0)?.price || 0 });
+  }
+  const m = ROUTE2M[route] || 'spot', key = mx ? 'M:' + mx : rowKey(m, sym);
   if (m !== 'spot' && !S.bn.rows.get(key)) { $('#tokenRoot').innerHTML = '<div class="panel"><div class="skel" style="height:300px"></div></div>'; await (m === 'fut' ? futInit() : m === 'hl' ? hlInit() : fxInit()); if (curView() !== 'token') return; }
   const row0 = S.bn.rows.get(key), base = row0?.b || sym.replace(/USDT$/, '');
-  S.token = { cex: true, m, chain: route, pairAddr: sym, key, sym: base, k: 'bn:' + key, tf: m === 'fx' ? '1d' : store.get('tf', '15m'), ind: store.get('ind', { ema: true, bb: false, vwap: true, st: true, mc: true }), tr: [], cvd: 0, buyV: 0, sellV: 0 };
+  S.token = { cex: true, m, mx, chain: route, pairAddr: sym, key, sym: base, k: 'bn:' + key, tf: m === 'fx' ? '1d' : store.get('tf', '15m'), ind: store.get('ind', { ema: true, bb: false, vwap: true, st: true, mc: true }), tr: [], cvd: 0, buyV: 0, sellV: 0 };
   const t = S.token, r0 = row0 || {}, link = tradeUrl({ ...r0, m, s: sym, b: base });
-  $('#tokenTab').hidden = false; $('#tokenTab').href = `#token/${route}/${sym}`;
+  $('#tokenTab').hidden = !!mx; $('#tokenTab').href = `#token/${route}/${sym}`;
   const tfs = m === 'fx' ? ['1d'] : ['1m', '5m', '15m', '1h', '4h', '1d'], inds = [['ema', 'EMA 9/21/50'], ['bb', 'Bollinger'], ['vwap', 'VWAP'], ['st', 'Supertrend'], ['mc', 'Proyeksi MC']];
-  const buyTxt = m === 'spot' ? `<p><span class="tag bn" style="margin:0">BINANCE SPOT</span> ${esc(base)}/USDT diperdagangkan langsung di Binance Spot.</p><div class="row"><a class="btn acc" href="${esc(link)}" target="_blank" rel="noopener">Buka ${esc(base)}/USDT di Binance</a></div>`
+  const buyTxt = mx && m === 'hl' ? `<p><span class="tag bn" style="margin:0">ADA DI BINANCE</span> Server Binance tidak terjangkau dari jaringan Anda, jadi grafik & analisis memakai harga ${mx === 'btc' ? 'BTC' : 'emas'} dari Hyperliquid (selisih hanya beberapa dolar). Trading tetap bisa lewat aplikasi Binance:</p><div class="row"><a class="btn acc" href="${mx === 'btc' ? 'https://www.binance.com/en/trade/BTC_USDT?type=spot' : 'https://www.binance.com/en/futures/XAUUSDT'}" target="_blank" rel="noopener">${mx === 'btc' ? 'BTC/USDT di Binance' : 'XAUUSDT di Binance Futures'}</a></div>`
+    : m === 'spot' ? `<p><span class="tag bn" style="margin:0">BINANCE SPOT</span> ${esc(base)}/USDT diperdagangkan langsung di Binance Spot.</p><div class="row"><a class="btn acc" href="${esc(link)}" target="_blank" rel="noopener">Buka ${esc(base)}/USDT di Binance</a></div>`
     : m === 'fut' ? `<p><span class="tag bn" style="margin:0">BINANCE FUTURES</span> Kontrak perpetual <b>${esc(sym)}</b> di Binance Futures (USDⓈ-M)${r0.tradfi ? ': harga mengikuti aset dunia nyata, tanpa memiliki aset aslinya' : ''}. Butuh akun Futures yang aktif. Pakai leverage rendah dan selalu pasang stop-loss.</p><div class="row"><a class="btn acc" href="${esc(link)}" target="_blank" rel="noopener">Buka ${esc(sym)} di Binance Futures</a></div>`
     : m === 'hl' ? `<p><span class="tag hl" style="margin:0">BUKAN DI BINANCE</span> ${esc(base)} tidak ada di Binance. Data ini dari pasar perpetual Hyperliquid (DEX), ditampilkan sebagai pembanding dan untuk analisis.</p><div class="row"><a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Lihat di Hyperliquid</a></div>`
+    : m === 'dx' ? `<p><span class="tag fx" style="margin:0">BUKAN DI BINANCE</span> DXY tidak bisa di-trade di Binance. Dihitung live dengan rumus resmi ICE dari 6 mata uang. Dolar menguat biasanya menekan emas &amp; kripto: pakai sebagai filter arah untuk BTC dan emas.</p><div id="dxComp"></div>`
     : `<p><span class="tag fx" style="margin:0">KURS ECB</span> Kurs referensi harian Bank Sentral Eropa, diperbarui sekitar pukul 16:00 CET pada hari kerja. Hanya untuk analisis: kurs ini tidak bisa di-trade di Binance.</p>`;
   $('#tokenRoot').innerHTML = `<div class="thead" id="tHead"></div><div class="tgrid"><div class="col">
     <div class="panel" style="padding-bottom:8px"><div class="ph"><div class="tfs" id="tfBtns">${tfs.map(x => `<button data-tf="${x}" class="${x === t.tf ? 'on' : ''}">${x}</button>`).join('')}</div><div class="tfs" id="indBtns">${inds.map(([k, l]) => `<button class="ind ${t.ind[k] ? 'on' : ''}" data-ind="${k}">${l}</button>`).join('')}</div></div>
       <div class="legend" id="legend">Memuat candle…</div><div id="chart"></div><div class="legend">RSI 14</div><div id="rsiC"></div><div class="legend">MACD 12·26·9</div><div id="macdC"></div></div>
     <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin:0">
       <div class="panel"><div class="ph"><h2>Ringkasan teknikal</h2><span id="techLbl"></span></div><div id="techBox" class="mute">Menunggu candle…</div></div>
-      <div class="panel"><div class="ph"><h2>Order book</h2><small class="mute" id="bookInfo"></small></div><div id="bookBox">${m === 'fx' ? '<div class="empty">Kurs referensi tidak punya order book.</div>' : '<div class="skel"></div>'}</div></div></div>
-    <div class="panel"><div class="ph"><h2>Transaksi langsung &amp; order besar</h2><small class="mute" id="trInfo"></small></div><div id="flowBox"></div><div class="trades" id="tradesBox" style="margin-top:10px">${m === 'fx' ? '<div class="empty">Kurs referensi tidak punya data transaksi.</div>' : '<div class="skel"></div>'}</div></div>
+      <div class="panel"><div class="ph"><h2>Order book</h2><small class="mute" id="bookInfo"></small></div><div id="bookBox">${m === 'dx' ? '<div class="empty">DXY adalah indeks hitungan, tidak punya order book.</div>' : m === 'fx' ? '<div class="empty">Kurs referensi tidak punya order book.</div>' : '<div class="skel"></div>'}</div></div></div>
+    <div class="panel"><div class="ph"><h2>Transaksi langsung &amp; order besar</h2><small class="mute" id="trInfo"></small></div><div id="flowBox"></div><div class="trades" id="tradesBox" style="margin-top:10px">${m === 'dx' ? '<div class="empty">DXY adalah indeks hitungan, tidak punya transaksi.</div>' : m === 'fx' ? '<div class="empty">Kurs referensi tidak punya data transaksi.</div>' : '<div class="skel"></div>'}</div></div>
   </div><div class="col">
     <div class="panel"><div class="ph"><h2>Skor MemeScope</h2><small class="mute" id="scoreSrc">${m === 'fx' ? 'data harian' : 'data 1 jam'}</small></div><div id="scoreBox"><div class="skel"></div></div></div>
     <div class="panel"><div class="ph"><h2>${onBinance({ m }) ? 'Trading di Binance' : 'Di mana bisa di-trade?'}</h2></div><div class="buy">${buyTxt}</div></div>
     <div class="panel"><div class="ph"><h2>Pasar 24 jam</h2></div><div id="mktBox"></div></div>
-    <div class="panel"><div class="ph"><h2>Futures: funding, open interest, long/short</h2></div><div id="futBox" class="mute">${m === 'fx' ? 'Tidak berlaku untuk kurs referensi.' : 'Memuat…'}</div></div>
+    <div class="panel"><div class="ph"><h2>Futures: funding, open interest, long/short</h2></div><div id="futBox" class="mute">${m === 'dx' ? 'Tidak berlaku untuk indeks.' : m === 'fx' ? 'Tidak berlaku untuk kurs referensi.' : 'Memuat…'}</div></div>
     <div class="panel"><div class="ph"><h2>Statistik &amp; proyeksi Monte Carlo</h2></div><div id="statBox" class="mute">Menunggu candle…</div></div>
     <div class="panel"><div class="ph"><h2>Support, resistance &amp; Fibonacci</h2></div><div id="lvlBox" class="mute">Menunggu candle…</div></div>
   </div></div>`;
   try { t.tk = await cexTicker(t); } catch { $('#tokenRoot').innerHTML = `<div class="panel empty"><p>${m === 'fut' ? 'Data Binance Futures tidak bisa dimuat dari jaringan Anda (server www.binance.com / fapi.binance.com tidak terjangkau, biasanya karena diblokir operator internet).' : 'Pasar ini tidak ditemukan atau tidak bisa dimuat dari jaringan Anda.'}</p><div class="row" style="justify-content:center;margin-top:10px"><a class="btn acc" href="#macro">Buka BTC · Gold · DXY</a><a class="btn" href="#binance">Kembali ke Pasar</a>${m === 'fut' && /^XAU/.test(sym) ? '<a class="btn" href="#token/hl/xyz:GOLD">Emas via Hyperliquid</a>' : ''}</div></div>`; return; }
   if (t !== S.token) return;
-  t.price = +t.tk.lastPrice; renderCexHead(); buildChart(); loadCandles(true);
+  t.price = +t.tk.lastPrice; if (mx) { const rr = S.bn.rows.get(key); rr.price = t.price; rr.ch24 = (t.price / +t.tk.openPrice - 1) * 100; rr.qv = +t.tk.quoteVolume || 0; } renderCexHead(); buildChart(); loadCandles(true);
   const row = S.bn.rows.get(key) || mrow(key, { m, s: sym, b: base, name: base, price: t.price, cls: m === 'spot' ? 'crypto' : 'fut' });
-  if (!row.sc && m !== 'fx') KLF[m](row).then(k => { bnRowFromKlines(row, k); if (m === 'hl') row.buy = null; row.sc = bnScore(row); renderCexPanels(); renderCexHead(); }).catch(() => { });
+  if (!row.sc && m !== 'fx') KLF[m](row).then(k => { bnRowFromKlines(row, k); if (m === 'hl' || m === 'dx') row.buy = null; row.sc = bnScore(row); renderCexPanels(); renderCexHead(); }).catch(() => { });
   if (m === 'spot') API.get(`https://data-api.binance.vision/api/v3/aggTrades?symbol=${sym}&limit=300`).then(a => seedTrades(t, a)).catch(() => { });
   if (m === 'fut') API.fTrades(sym).then(a => seedTrades(t, a)).catch(() => { });
-  if (m !== 'fx') { cexWs(t); book(); fut(); S.bookTimer = setInterval(book, 5000); S.futTimer = setInterval(fut, 60000); }
+  if (m === 'dx') { renderCexPanels(); renderDxComp(); $('#trInfo').textContent = ''; }
+  if (!(m === 'fx' || m === 'dx')) { cexWs(t); book(); fut(); S.bookTimer = setInterval(book, 5000); S.futTimer = setInterval(fut, 60000); }
   else { renderCexPanels(); $('#trInfo').textContent = ''; }
   S.candleTimer = setInterval(() => loadCandles(false), m === 'fx' ? 36e5 : 30000);
+  if (mx) S.mxTimer = setInterval(() => { const o = MX.i[mx]; if (t !== S.token || !o.price || o.price === t.price || (m !== 'dx' && t.tr.length)) { if (m === 'dx') renderDxComp(); return; } t.prevPrice = t.price; t.price = o.price; liveCandle(t.price); renderCexHead(); if (m === 'dx') renderDxComp(); }, 1000);
   document.title = `${base} $${fmtP(t.price)} — MemeScope`;
 }
 function seedTrades(t, a) { if (t !== S.token || t.tr.length) return; t.tr = a.reverse().map(d => ({ ts: d.T, side: d.m ? 'sell' : 'buy', usd: d.p * d.q, p: +d.p })); t.tr.forEach(x => x.side === 'buy' ? t.buyV += x.usd : t.sellV += x.usd); renderCexTrades(); }
 async function cexTicker(t) {
+  if (t.mx && (t.m === 'hl' || t.m === 'dx')) { const k = await KL[t.m](t, '1h'); const d = k.slice(-24), p = MX.i[t.mx].price || k.at(-1).c; return { lastPrice: p, openPrice: d[0].o, highPrice: Math.max(...d.map(x => x.h)), lowPrice: Math.min(...d.map(x => x.l)), quoteVolume: t.m === 'dx' ? 0 : d.reduce((a, x) => a + x.v, 0), count: null }; }
   if (t.m === 'spot') return (await API.bnTicker([t.pairAddr]))[0];
   if (t.m === 'fut') return API.fTicker(t.pairAddr);
   const r = S.bn.rows.get(t.key); if (!r) throw new Error('not found');
@@ -530,13 +553,13 @@ function renderCexHead() {
   const t = S.token, tk = t.tk, mini = t.mini; if (!$('#tHead') || !tk) return;
   const o = mini ? +mini.o : +tk.openPrice, ch24 = (t.price / o - 1) * 100, r = S.bn.rows.get(t.key), M = MK[t.m];
   const cls = t.prevPrice ? (t.price > t.prevPrice ? 'up' : t.price < t.prevPrice ? 'dn' : '') : '', link = tradeUrl({ ...(r || {}), m: t.m, s: t.pairAddr, b: t.sym });
-  const quote = t.m === 'fx' ? '' : t.m === 'hl' ? 'USD' : 'USDT';
-  $('#tHead').innerHTML = `<div class="tid"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(t.sym.replace(/^USD\//, '').slice(0, 2))}</span><div><h1>${esc(t.sym)} ${quote ? `<span class="mute" style="font-size:.55em;font-weight:500">/ ${quote}${t.m === 'fut' ? ' perp' : ''}</span>` : ''}</h1><div class="meta"><span class="tag ${t.m === 'hl' ? 'hl' : t.m === 'fx' ? 'fx' : 'bn'}" style="margin:0">${M.tag}</span>${r?.name && r.name !== t.sym ? `<span>${esc(r.name)}</span>` : ''}<span>${t.m === 'fx' ? 'kurs harian ' + esc(r?.day || '') : t.poll ? 'harga diperbarui tiap 5 dtk' : 'harga live'}</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${onBinance(t) ? 'Binance' : 'Hyperliquid'}</a>` : ''}</div></div></div>
-    <div class="price"><div class="p ${cls}">${t.m === 'fx' ? '' : '$'}${fmtP(t.price)}</div><div class="chg">${t.m === 'fx' ? `<span>1 hari ${pct(r?.ch24, 2)}</span><span>1 minggu ${pct(r?.chW, 2)}</span>` : `<span>1j ${pct(r?.ch1, 2)}</span><span>4j ${pct(r?.ch4, 2)}</span><span>24j ${pct(ch24, 2)}</span>`}</div></div>`;
-  document.title = `${t.sym} ${t.m === 'fx' ? '' : '$'}${fmtP(t.price)} — MemeScope`;
+  const quote = (t.m === 'fx' || t.m === 'dx') ? '' : t.m === 'hl' ? 'USD' : 'USDT';
+  $('#tHead').innerHTML = `<div class="tid"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(t.sym.replace(/^USD\//, '').slice(0, 2))}</span><div><h1>${esc(t.sym)} ${quote ? `<span class="mute" style="font-size:.55em;font-weight:500">/ ${quote}${t.m === 'fut' ? ' perp' : ''}</span>` : ''}</h1><div class="meta"><span class="tag ${t.m === 'hl' ? 'hl' : (t.m === 'fx' || t.m === 'dx') ? 'fx' : 'bn'}" style="margin:0">${M.tag}</span>${t.mx && t.m === 'hl' ? '<span>sumber cadangan: Binance tidak terjangkau dari jaringan Anda</span>' : ''}${r?.name && r.name !== t.sym ? `<span>${esc(r.name)}</span>` : ''}<span>${t.m === 'fx' ? 'kurs harian ' + esc(r?.day || '') : t.poll ? 'harga diperbarui tiap 5 dtk' : 'harga live'}</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${onBinance(t) ? 'Binance' : 'Hyperliquid'}</a>` : ''}</div></div></div>
+    <div class="price"><div class="p ${cls}">${(t.m === 'fx' || t.m === 'dx') ? '' : '$'}${fmtP(t.price)}</div><div class="chg">${t.m === 'fx' ? `<span>1 hari ${pct(r?.ch24, 2)}</span><span>1 minggu ${pct(r?.chW, 2)}</span>` : `<span>1j ${pct(r?.ch1, 2)}</span><span>4j ${pct(r?.ch4, 2)}</span><span>24j ${pct(ch24, 2)}</span>`}</div></div>`;
+  document.title = `${t.sym} ${(t.m === 'fx' || t.m === 'dx') ? '' : '$'}${fmtP(t.price)} — MemeScope`;
 }
 function renderCexTrades() {
-  const t = S.token, box = $('#tradesBox'); if (!box || t.m === 'fx') return;
+  const t = S.token, box = $('#tradesBox'); if (!box || (t.m === 'fx' || t.m === 'dx')) return;
   const big = Math.max(t.m === 'hl' ? 2000 : 10000, n(t.tk?.quoteVolume) / 86400 * 2);
   const tot = t.buyV + t.sellV, list = t.tr.slice(0, 80), bigs = t.tr.filter(x => x.usd >= big);
   $('#trInfo').textContent = `${t.tr.length} transaksi terakhir · order besar ≥ ${fmtU(big)}`;
@@ -545,9 +568,9 @@ function renderCexTrades() {
 }
 const DEPTH = { spot: t => API.bnDepth(t.pairAddr), fut: t => API.fDepth(t.pairAddr), hl: t => API.hlBook(t.pairAddr) };
 async function book() {
-  const t = S.token; if (!t?.cex || t.m === 'fx') return;
+  const t = S.token; if (!t?.cex || (t.m === 'fx' || t.m === 'dx')) return;
   if (t.poll) pollFutTrades(t);
-  let d; try { d = await DEPTH[t.m](t); } catch { return; } if (t !== S.token || !d.bids.length || !d.asks.length) return;
+  let d; try { d = await DEPTH[t.m](t); } catch { if (t.mx !== 'btc') return; try { d = await API.hlBook('BTC'); } catch { return; } } if (t !== S.token || !d.bids.length || !d.asks.length) return;
   const bids = d.bids.map(([p, q]) => [+p, p * q]), asks = d.asks.map(([p, q]) => [+p, p * q]), mid = (bids[0][0] + asks[0][0]) / 2;
   const within = (a, pc) => a.filter(([p]) => Math.abs(p / mid - 1) <= pc).reduce((s, x) => s + x[1], 0);
   const b1 = within(bids, .01), a1 = within(asks, .01), b2 = within(bids, .02), a2 = within(asks, .02);
@@ -562,9 +585,9 @@ async function book() {
   renderCexPanels();
 }
 async function fut() {
-  const t = S.token; if (!t?.cex || t.m === 'fx') return; const box = $('#futBox');
+  const t = S.token; if (!t?.cex || (t.m === 'fx' || t.m === 'dx')) return; const box = $('#futBox');
   let f;
-  if (t.m === 'hl') { await hlInit(); const r = S.bn.rows.get(t.key); f = r ? { sym: t.pairAddr, funding: r.funding, hourly: true, oiNow: r.oi, lev: r.lev } : null; }
+  if (t.m === 'hl') { await hlInit(); const r = S.bn.rows.get(t.key)?.funding != null ? S.bn.rows.get(t.key) : [...S.bn.rows.values()].find(x => x.m === 'hl' && x.s === t.pairAddr && x.funding != null); if (!r) { if (box) box.innerHTML = 'Data funding belum tersedia untuk sumber ini.'; return; } f = r ? { sym: t.pairAddr, funding: r.funding, hourly: true, oiNow: r.oi, lev: r.lev } : null; }
   else f = await API.bnFutures(t.sym, t.m === 'fut' ? t.pairAddr : null).catch(() => null);
   if (t !== S.token) return; t.fut = f; if (!box) return;
   if (!f) { box.innerHTML = `${esc(t.sym)} tidak punya pasar futures USDT-M di Binance.`; return; }
@@ -575,17 +598,22 @@ async function fut() {
     <p class="note">${f.funding > hot ? 'Funding tinggi: posisi long ramai, rawan long squeeze. ' : f.funding < 0 ? 'Funding negatif: banyak short, potensi short squeeze jika harga naik. ' : 'Funding normal. '}${oiCh > 10 ? 'OI naik tajam 24j: leverage baru masuk.' : oiCh < -10 ? 'OI turun 24j: posisi ditutup (deleveraging).' : ''}</p>`;
   renderCexPanels();
 }
+function renderDxComp() {
+  const box = $('#dxComp'); if (!box || !MX.ecb) return; const fx = MX.fx, k1 = MX.i.dxy.k1;
+  const rows = [['EUR', 'EUR/USD', fx?.e, 'live'], ['JPY', 'USD/JPY', fx?.j, 'live'], ['GBP', 'GBP/USD', fx?.g, 'live'], ['CAD', 'USD/CAD', MX.ecb.CAD, 'ECB ' + (MX.ecbDay || '')], ['SEK', 'USD/SEK', MX.ecb.SEK, 'ECB'], ['CHF', 'USD/CHF', MX.ecb.CHF, 'ECB']];
+  box.innerHTML = `<table class="mxt" style="margin-top:10px;font-size:12.5px"><thead><tr><th>Mata uang</th><th>Bobot</th><th>Kurs</th><th>Efek ke DXY</th></tr></thead><tbody>${rows.map(([c, pair, v, src]) => `<tr><td style="text-align:left">${pair} <small class="mute">${src}</small></td><td>${(Math.abs(DXW[c]) * 100).toFixed(1)}%</td><td>${v ? fmtP(v) : '…'}</td><td class="mute">${DXW[c] < 0 ? `${c} naik → DXY turun` : `USD/${c} naik → DXY naik`}</td></tr>`).join('')}</tbody></table>`;
+}
 function renderCexPanels() {
   const t = S.token, r = S.bn.rows.get(t.key); if (!$('#scoreBox')) return;
   const tk = t.tk; if (tk) $('#mktBox').innerHTML = t.m === 'fx'
     ? `<dl class="kv"><div><dt>Kurs terakhir</dt><dd>${fmtP(r?.price)}</dd></div><div><dt>Tanggal</dt><dd>${esc(r?.day || '—')}</dd></div><div><dt>Tertinggi 5 hari</dt><dd>${fmtP(tk.highPrice)}</dd></div><div><dt>Terendah 5 hari</dt><dd>${fmtP(tk.lowPrice)}</dd></div><div><dt>1 minggu</dt><dd>${pct(r?.chW, 2)}</dd></div><div><dt>RSI harian</dt><dd>${r?.rsi ? r.rsi.toFixed(0) : '—'}</dd></div></dl>`
-    : `<dl class="kv"><div><dt>High 24j</dt><dd>$${fmtP(tk.highPrice)}</dd></div><div><dt>Low 24j</dt><dd>$${fmtP(tk.lowPrice)}</dd></div><div><dt>Volume 24j</dt><dd>${fmtU(r?.qv || tk.quoteVolume)}</dd></div><div><dt>Transaksi 24j</dt><dd>${tk.count ? fmtN(tk.count) : '—'}</dd></div><div><dt>Volume relatif 1j</dt><dd>${r?.rvol ? r.rvol.toFixed(2) + '×' : '—'}</dd></div><div><dt>Beli taker 3j</dt><dd>${r?.buy != null ? (r.buy * 100).toFixed(1) + '%' : '—'}</dd></div></dl>`;
+    : `<dl class="kv"><div><dt>High 24j</dt><dd>${t.m === 'dx' ? '' : '$'}${fmtP(tk.highPrice)}</dd></div><div><dt>Low 24j</dt><dd>${t.m === 'dx' ? '' : '$'}${fmtP(tk.lowPrice)}</dd></div><div><dt>Volume 24j</dt><dd>${fmtU(r?.qv || tk.quoteVolume)}</dd></div><div><dt>Transaksi 24j</dt><dd>${tk.count ? fmtN(tk.count) : '—'}</dd></div><div><dt>Volume relatif 1j</dt><dd>${r?.rvol ? r.rvol.toFixed(2) + '×' : '—'}</dd></div><div><dt>Beli taker 3j</dt><dd>${r?.buy != null ? (r.buy * 100).toFixed(1) + '%' : '—'}</dd></div></dl>`;
   if (!r?.sc) return;
-  const sc = r.sc, why = [...sc.why].filter(w => !(t.m === 'fx' && /Volume|Taker/.test(w[1]))).map(w => t.m === 'fx' ? [w[0], w[1].replace(/ 1j/g, ' harian')] : w);
+  const sc = r.sc, why = [...sc.why].filter(w => !((t.m === 'fx' || t.m === 'dx') && /Volume|Taker/.test(w[1]))).map(w => t.m === 'fx' ? [w[0], w[1].replace(/ 1j/g, ' harian')] : w);
   if (t.imb != null) why.push([t.imb > .1 ? 'good' : t.imb < -.1 ? 'bad' : 'mid', `Order book ±2%: ${t.imb > 0 ? 'beli' : 'jual'} lebih tebal ${Math.abs(t.imb * 100).toFixed(0)}%`]);
   if (t.fut && !t.fut.blocked) { const hot = t.fut.hourly ? .005 : .03; if (t.fut.funding > hot) why.push(['bad', `Funding ${t.fut.funding.toFixed(4)}%: long terlalu ramai`]); if (t.fut.funding < 0) why.push(['mid', 'Funding negatif: potensi short squeeze']); }
   if (r.tradfi || r.m === 'hl' && r.cls === 'stock') why.push(['mid', 'Saham AS ramai hanya saat jam bursa (21:30–04:00 WIB); di luar itu harga bisa tipis dan melompat saat pasar buka.']);
-  const br = [['Momentum', sc.mom], ['Volume', sc.vol], [t.m === 'fx' ? 'Teknikal harian' : 'Teknikal 1j', sc.tech], ['Tren', sc.trend]].filter(x => !(t.m === 'fx' && x[0] === 'Volume'));
+  const br = [['Momentum', sc.mom], ['Volume', sc.vol], [t.m === 'fx' ? 'Teknikal harian' : 'Teknikal 1j', sc.tech], ['Tren', sc.trend]].filter(x => !((t.m === 'fx' || t.m === 'dx') && x[0] === 'Volume'));
   $('#scoreBox').innerHTML = `<div class="gauge"><div>${gauge(sc.total, sc.sig[0], sc.sig[1])}</div><div class="brk">${br.map(([l, v]) => `<div><span>${l}</span><i><u style="width:${v}%;background:${colorFor(v)}"></u></i><b>${v}</b></div>`).join('')}</div></div><ul class="why">${why.map(([c, w]) => `<li class="${c}">${esc(w)}</li>`).join('')}</ul>`;
 }
 
@@ -698,7 +726,7 @@ function setLive(ok) { $('#dot').classList.toggle('off', !ok); $('#liveTxt').tex
 /* ───────── token deep-dive ───────── */
 const T = {}; // chart handles
 async function openToken(chain, pairAddr) {
-  clearInterval(S.pairTimer); clearInterval(S.candleTimer); clearInterval(S.bookTimer); clearInterval(S.futTimer); try { S.cexWs?.close(); } catch { }
+  clearInterval(S.pairTimer); clearInterval(S.candleTimer); clearInterval(S.bookTimer); clearInterval(S.futTimer); clearInterval(S.mxTimer); try { S.cexWs?.close(); } catch { }
   if (ROUTE2M[chain]) return openCex(chain, pairAddr);
   S.token = { chain, pairAddr, tf: store.get('tf', '15m'), ind: store.get('ind', { ema: true, bb: false, vwap: true, st: true, mc: true }), trades: new Map(), sec: undefined };
   $('#tokenTab').hidden = false; $('#tokenTab').href = `#token/${chain}/${pairAddr}`;
@@ -963,9 +991,9 @@ $('#methodBox').innerHTML = METHOD.map(([h, b]) => `<div class="panel"><h2 style
 const DXW = { EUR: -0.576, JPY: 0.136, GBP: -0.119, CAD: 0.091, SEK: 0.042, CHF: 0.036 };
 const dxyOf = (eurusd, usdjpy, gbpusd, ecb) => 50.14348112 * Math.pow(eurusd, DXW.EUR) * Math.pow(usdjpy, DXW.JPY) * Math.pow(gbpusd, DXW.GBP) * Math.pow(ecb.CAD, DXW.CAD) * Math.pow(ecb.SEK, DXW.SEK) * Math.pow(ecb.CHF, DXW.CHF);
 const MI = {
-  btc: { name: 'Bitcoin', sym: 'BTC/USDT', src: 'Binance Spot · WebSocket', color: '#f7931a', go: 'binance/BTCUSDT', trade: 'https://www.binance.com/en/trade/BTC_USDT?type=spot' },
+  btc: { name: 'Bitcoin', sym: 'BTC/USDT', src: 'Binance Spot · WebSocket', color: '#f7931a', go: '#btc', trade: 'https://www.binance.com/en/trade/BTC_USDT?type=spot' },
   gold: { name: 'Emas (XAU)', sym: 'XAU/USDT perp', src: 'Binance Futures TradFi', color: '#f0c419', go: 'bfut/XAUUSDT', trade: 'https://www.binance.com/en/futures/XAUUSDT' },
-  dxy: { name: 'Indeks Dolar AS', sym: 'DXY', src: 'Dihitung live (rumus ICE)', color: '#4c8dff', go: '', trade: '' }
+  dxy: { name: 'Indeks Dolar AS', sym: 'DXY', src: 'Dihitung live (rumus ICE)', color: '#4c8dff', go: '#dxy', trade: '' }
 };
 const MTF = [['15m', '15 menit'], ['1h', '1 jam'], ['4h', '4 jam'], ['1d', '1 hari']];
 const MX = { tf: store.get('mtf', '1h'), i: { btc: {}, gold: {}, dxy: {} }, ecb: null, ch: {}, on: false };
@@ -989,7 +1017,7 @@ async function goldKlines(tf) {
   if (MX.goldMode !== 'hl') { try { const k = await API.fKlines('XAUUSDT', tf, 300); MX.goldMode = 'bn'; return k; } catch { MX.goldMode = 'hl'; } }
   return API.hlKlines('xyz:GOLD', tf, 300);
 }
-const goldInfo = () => MX.goldMode === 'hl' ? { sym: 'GOLD/USD perp', src: 'Hyperliquid (Binance Futures tidak terjangkau dari jaringan Anda)', go: 'hl/xyz:GOLD' } : { sym: 'XAU/USDT perp', src: 'Binance Futures TradFi', go: 'bfut/XAUUSDT' };
+const goldInfo = () => MX.goldMode === 'hl' ? { sym: 'GOLD/USD perp', src: 'Hyperliquid (Binance Futures tidak terjangkau dari jaringan Anda)', go: '#gold' } : { sym: 'XAU/USDT perp', src: 'Binance Futures TradFi', go: '#gold' };
 const MXK = { btc: tf => API.bnKlines('BTCUSDT', tf, 300), gold: goldKlines, dxy: dxyKlines };
 async function mxLoad() {
   const tf = MX.tf;
@@ -1102,7 +1130,7 @@ function mxCard(id) {
     <div id="mxC-${id}" class="mxc"></div>
     <dl class="kv mxkv"><div><dt>Tren (EMA20/50)</dt><dd class="${tr[1]}">${tr[0]}</dd></div><div><dt>RSI 14</dt><dd class="${o.rsi > 70 ? 'dn' : o.rsi < 30 ? 'up' : ''}">${o.rsi ? o.rsi.toFixed(1) : '—'}</dd></div><div><dt>Teknikal</dt><dd>${t ? `${t.rating} · ${t.buy}B/${t.neutral}N/${t.sell}S` : '—'}</dd></div><div><dt>ATR 14</dt><dd>${o.atrP ? o.atrP.toFixed(2) + '%' : '—'}</dd></div><div><dt>Range 120 bar</dt><dd>${o.hi ? `${fmtP(o.lo)} – ${fmtP(o.hi)}` : '—'}</dd></div><div><dt>Posisi di range</dt><dd>${o.pos != null ? (o.pos * 100).toFixed(0) + '%' : '—'}</dd></div></dl>
     ${o.err ? '<p class="note">Data instrumen ini gagal dimuat, mencoba lagi tiap menit.</p>' : ''}
-    <div class="row" style="margin-top:10px">${I.go ? `<a class="btn" href="#token/${I.go}">Analisis lengkap</a>` : ''}${I.trade ? `<a class="btn acc" href="${I.trade}" target="_blank" rel="noopener">Trade di Binance</a>` : '<span class="note">DXY tidak ada di Binance. Untuk "main" dolar di Binance, pakai pair forex atau emas sebagai proksi.</span>'}</div>`;
+    <div class="row" style="margin-top:10px"><a class="btn" href="${I.go}">Analisis lengkap</a>${I.trade ? `<a class="btn acc" href="${I.trade}" target="_blank" rel="noopener">Trade di Binance</a>` : '<span class="note">DXY tidak ada di Binance. Untuk "main" dolar di Binance, pakai pair forex atau emas sebagai proksi.</span>'}</div>`;
 }
 let mxDrawn = '';
 function renderMacro(full) {
@@ -1137,13 +1165,15 @@ function renderMacro(full) {
 function openMacro() { mxLive(); if (!MX.i.btc.k || MX.loadedTf !== MX.tf) { MX.loadedTf = MX.tf; mxLoad(); } renderMacro(false); }
 
 /* ───────── routing ───────── */
-const curView = () => { const h = location.hash.slice(1); if (h.startsWith('token')) return 'token'; return ['radar', 'binance', 'macro', 'heatmap', 'signals', 'smart', 'watch', 'alerts', 'method'].includes(h) ? h : 'binance'; };
+const curView = () => { const h = location.hash.slice(1); if (h.startsWith('token')) return 'token'; return ['radar', 'binance', 'macro', 'btc', 'gold', 'dxy', 'heatmap', 'signals', 'smart', 'watch', 'alerts', 'method'].includes(h) ? h : 'binance'; };
 function route() {
   const h = location.hash.slice(1), v = curView();
-  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + v));
+  const ins = !!INST[v];
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + (ins ? 'token' : v)));
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
-  if (v === 'token') { const [, c, ...pp] = h.split('/'), p = pp.join('/'); if (c && p && (!S.token || S.token.pairAddr !== p)) openToken(c, p); else if (S.token) setTimeout(() => [T.c, T.r, T.m].forEach(x => x?.timeScale()), 0); }
-  else { document.title = 'MemeScope — Analisis Meme Coin Real-time'; if (S.token?.cex) { try { S.cexWs?.close(); } catch { } clearInterval(S.bookTimer); clearInterval(S.futTimer); clearInterval(S.candleTimer); S.token = null; $('#tokenTab').hidden = true; } }
+  if (ins) { if (!S.token || S.token.mx !== v) openToken('mx', v); else setTimeout(() => [T.c, T.r, T.m].forEach(x => x?.timeScale()), 0); }
+  else if (v === 'token') { const [, c, ...pp] = h.split('/'), p = pp.join('/'); if (c && p && (!S.token || S.token.pairAddr !== p)) openToken(c, p); else if (S.token) setTimeout(() => [T.c, T.r, T.m].forEach(x => x?.timeScale()), 0); }
+  else { document.title = 'MemeScope — Analisis Meme Coin Real-time'; if (S.token?.cex) { try { S.cexWs?.close(); } catch { } clearInterval(S.bookTimer); clearInterval(S.futTimer); clearInterval(S.candleTimer); clearInterval(S.mxTimer); S.token = null; $('#tokenTab').hidden = true; } }
   renderAll(); window.scrollTo(0, 0);
 }
 const go = s => { const [c, ...pp] = s.split('/'), p = pp.join('/'); location.hash = `token/${c}/${p}`; $('#sres').classList.remove('on'); };
