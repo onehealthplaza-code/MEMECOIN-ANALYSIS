@@ -87,8 +87,11 @@ const API = (() => {
   /* ── Binance (spot data API is CORS-open; futures may be geo-restricted for some regions) ── */
   const BN = 'https://data-api.binance.vision/api/v3', BW = 'https://www.binance.com/bapi';
   /* every Binance Spot USDT pair, with Binance's own category tags */
-  const bnSpot = () => get(`${BW}/asset/v2/public/asset-service/product/get-products?includeEtf=true`, 6e5)
-    .then(d => (d.data || []).filter(x => x.q === 'USDT' && x.st === 'TRADING' && x.b !== 'EUR').map(x => ({ s: x.s, b: x.b, name: x.an, tags: (x.tags || []).filter(Boolean), mc: +x.cs * +x.c || 0 })));
+  const STABLE = new Set(['USDC', 'FDUSD', 'TUSD', 'USDP', 'DAI', 'EUR', 'USD1', 'RLUSD', 'BFUSD', 'XUSD', 'USDE', 'AEUR', 'EURI', 'PYUSD', 'BUSD', 'U']);
+  const bnSpot = () => get(`${BW}/asset/v2/public/asset-service/product/get-products?includeEtf=true`, 6e5, 0, 0)
+    .then(d => (d.data || []).filter(x => x.q === 'USDT' && x.st === 'TRADING' && x.b !== 'EUR').map(x => ({ s: x.s, b: x.b, name: x.an, tags: (x.tags || []).filter(Boolean), mc: +x.cs * +x.c || 0 })))
+    /* www.binance.com unreachable: build the list from the market-data host (no names/categories there) */
+    .catch(() => bnTicker().then(a => a.filter(t => /USDT$/.test(t.symbol) && +t.count > 0 && +t.quoteVolume > 0 && Date.now() - t.closeTime < 864e5).map(t => { const b = t.symbol.slice(0, -4); return { s: t.symbol, b, name: b, tags: STABLE.has(b) ? ['stablecoin'] : [], mc: 0, lite: true }; })));
   const bnAlpha = (ttl = 6e5) => get(`${BW}/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list`, ttl).then(d => d.data || []);
   const bnKlines = (sym, tf, limit = 300) => get(`${BN}/klines?symbol=${sym}&interval=${tf}&limit=${limit}`, 5000)
     .then(a => a.map(r => ({ t: r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7], tb: +r[10] })));
@@ -96,18 +99,30 @@ const API = (() => {
   const bnTicker = syms => get(`${BN}/ticker/24hr` + (syms ? `?symbols=${encodeURIComponent(JSON.stringify(syms))}` : ''), 5000);
   /* Binance USDⓈ-M futures, incl. TradFi perpetuals (stocks, metals, energy, FX). www.binance.com/fapi answers
      where fapi.binance.com is geo-blocked, and sends CORS headers; futures/data/* only works on fapi.binance.com */
-  const FW = 'https://www.binance.com/fapi/v1', FD = 'https://fapi.binance.com/futures/data';
+  const FD = 'https://fapi.binance.com/futures/data';
+  /* some networks block www.binance.com (or fapi.binance.com): try each host, remember the one that answers */
+  const FHOSTS = ['https://www.binance.com/fapi/v1', 'https://fapi.binance.com/fapi/v1']; let fpref = 0;
+  async function fget(path, ttl) {
+    let err;
+    for (let i = 0; i < FHOSTS.length; i++) {
+      const h = (fpref + i) % FHOSTS.length;
+      try { const d = await get(FHOSTS[h] + path, ttl, 0, 0); fpref = h; return d; }
+      catch (e) { err = e; if (/^400 /.test(e.message)) throw e; }
+    }
+    throw err;
+  }
   const kmap = a => a.map(r => ({ t: r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7], tb: +r[10] }));
-  const fInfo = () => get(`${FW}/exchangeInfo`, 36e5).then(d => d.symbols.filter(x => x.status === 'TRADING' && x.quoteAsset === 'USDT' && /PERPETUAL$/.test(x.contractType))
+  const fInfo = () => fget(`/exchangeInfo`, 36e5).then(d => d.symbols.filter(x => x.status === 'TRADING' && x.quoteAsset === 'USDT' && /PERPETUAL$/.test(x.contractType))
     .map(x => ({ s: x.symbol, b: x.baseAsset, type: x.underlyingType, sub: x.underlyingSubType || [], tradfi: x.contractType === 'TRADIFI_PERPETUAL' })));
-  const fTicker = sym => get(`${FW}/ticker/24hr` + (sym ? `?symbol=${sym}` : ''), 4000);
-  const fPremium = () => get(`${FW}/premiumIndex`, 3e4);
-  const fKlines = (sym, tf, limit = 300) => get(`${FW}/klines?symbol=${sym}&interval=${tf}&limit=${limit}`, 5000).then(kmap);
-  const fDepth = sym => get(`${FW}/depth?symbol=${sym}&limit=500`, 2000);
-  const fTrades = sym => get(`${FW}/aggTrades?symbol=${sym}&limit=300`, 1500);
+  const fTicker = sym => fget(`/ticker/24hr` + (sym ? `?symbol=${sym}` : ''), 4000);
+  const fPrice = sym => fget(`/ticker/price?symbol=${sym}`, 1500);
+  const fPremium = () => fget(`/premiumIndex`, 3e4);
+  const fKlines = (sym, tf, limit = 300) => fget(`/klines?symbol=${sym}&interval=${tf}&limit=${limit}`, 5000).then(kmap);
+  const fDepth = sym => fget(`/depth?symbol=${sym}&limit=500`, 2000);
+  const fTrades = sym => fget(`/aggTrades?symbol=${sym}&limit=300`, 1500);
   async function futStats(s) {
-    const pi = await get(`${FW}/premiumIndex?symbol=${s}`, 3e4);
-    const [oi, oih, ls] = await Promise.all([get(`${FW}/openInterest?symbol=${s}`, 3e4).catch(() => null), get(`${FD}/openInterestHist?symbol=${s}&period=1h&limit=25`, 6e4).catch(() => []), get(`${FD}/topLongShortPositionRatio?symbol=${s}&period=1h&limit=2`, 6e4).catch(() => [])]);
+    const pi = await fget(`/premiumIndex?symbol=${s}`, 3e4);
+    const [oi, oih, ls] = await Promise.all([fget(`/openInterest?symbol=${s}`, 3e4).catch(() => null), get(`${FD}/openInterestHist?symbol=${s}&period=1h&limit=25`, 6e4).catch(() => []), get(`${FD}/topLongShortPositionRatio?symbol=${s}&period=1h&limit=2`, 6e4).catch(() => [])]);
     const mark = +pi.markPrice;
     return { sym: s, funding: +pi.lastFundingRate * 100, next: pi.nextFundingTime, mark, oiNow: +(oih.at(-1)?.sumOpenInterestValue || 0) || (oi ? +oi.openInterest * mark : 0), oi24: +(oih[0]?.sumOpenInterestValue || 0), ls: +(ls.at(-1)?.longShortRatio || 0) };
   }
@@ -153,5 +168,5 @@ const API = (() => {
     return Object.entries(d.rates).map(([day, r]) => ({ t: Date.parse(day) / 1000, r }));
   }
   const fxNames = () => get(`${FX}/currencies`, 864e5);
-  return { bnSpot, bnAlpha, bnKlines, bnDepth, bnTicker, bnFutures, fInfo, fTicker, fPremium, fKlines, fDepth, fTrades, hlMarkets, hlMids, hlKlines, hlBook, hlTrades, fxSeries, fxNames, get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
+  return { bnSpot, bnAlpha, bnKlines, bnDepth, bnTicker, bnFutures, fInfo, fTicker, fPrice, fPremium, fKlines, fDepth, fTrades, hlMarkets, hlMids, hlKlines, hlBook, hlTrades, fxSeries, fxNames, get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
 })();

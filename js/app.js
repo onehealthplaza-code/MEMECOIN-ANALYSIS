@@ -286,7 +286,7 @@ function bnDetect(r, prev) {
 /* ── loaders ── */
 async function bnInit() {
   try {
-    const list = await API.bnSpot();
+    const list = await API.bnSpot(); S.bn.lite = !!list[0]?.lite;
     list.forEach(x => {
       const t = x.tags, stock = t.includes('bStocks'), gold = t.includes('tCommodities');
       mrow(x.s, { m: 'spot', s: x.s, b: x.b, name: stock || gold ? (NAMES[x.b.replace(/B$/, '')] || x.name) : x.name, tags: t, cls: stock ? 'stock' : gold ? 'cmdty' : t.includes('stablecoin') ? 'stable' : 'crypto', grp: stock || gold ? 'spot' : '', price: S.bn.rows.get(x.s)?.price || 0 });
@@ -416,7 +416,7 @@ function bnRowHTML(r) {
 function renderBn() {
   const mk = S.bn.mkt, cnt = k => [...S.bn.rows.values()].filter(r => r.cls === k).length;
   $('#bnMkts').innerHTML = MKTS.map(([k, l]) => `<button data-bmkt="${k}" class="${mk === k ? 'on' : ''}">${l} <small>${k === 'alpha' ? (S.bn.alpha.filter(x => !x.offline).length || '') : cnt(k) || ''}</small></button>`).join('');
-  $('#bnNote').textContent = MKT_NOTE[mk];
+  $('#bnNote').textContent = MKT_NOTE[mk] + (S.bn.err.fut && mk !== 'crypto' && mk !== 'alpha' ? ' ⚠ Binance Futures tidak terjangkau dari jaringan Anda, jadi tab ini hanya menampilkan data pembanding (Hyperliquid/ECB).' : '') + (S.bn.lite && mk === 'crypto' ? ' ⚠ Nama & kategori koin tidak bisa dimuat dari jaringan Anda; daftar dibuat dari data harga Binance.' : '');
   $('#bnCats').innerHTML = mk === 'alpha' ? '' : CATS[mk].map(([k, l]) => `<button class="chip ${S.bn.cat === k ? 'on' : ''}" data-bcat="${k}">${l}${k === 'fav' && S.bn.fav.size ? ' ' + S.bn.fav.size : ''}</button>`).join('');
   bnKpis();
   if (mk === 'alpha') return renderAlphaList();
@@ -424,7 +424,7 @@ function renderBn() {
   const rows = bnVisible(), show = rows.slice(0, 600);
   $('#bnShown').textContent = `${rows.length} aset ditampilkan`;
   const loading = mk === 'crypto' ? !S.bn.ready : mk === 'fut' ? !S.bn.futOk : !(S.bn.futOk || S.bn.hlOk || S.bn.fxOk);
-  const err = (mk === 'crypto' && S.bn.err.spot) || (mk === 'fut' && S.bn.err.fut) ? 'Data Binance tidak bisa dimuat dari jaringan ini. Coba refresh, atau matikan VPN/pemblokir iklan.' : '';
+  const err = (mk === 'crypto' && S.bn.err.spot) || (mk === 'fut' && S.bn.err.fut) ? 'Data Binance tidak bisa dimuat dari jaringan ini (server Binance kemungkinan diblokir operator internet). Coba refresh, ganti jaringan (Wi-Fi/seluler), atau ubah DNS ke 1.1.1.1.' : '';
   $('#bnB').innerHTML = show.length ? show.map(bnRowHTML).join('') : `<tr><td colspan="13" class="empty">${err || (loading ? 'Memuat pasar…' : S.bn.cat === 'fav' ? 'Belum ada favorit. Klik ★ pada aset.' : 'Tidak ada aset yang cocok.')}</td></tr>`;
   $('#bnFeed').innerHTML = feedHTML(S.feed.filter(e => e.cexF).slice(0, 40)); $('#bnInfo').textContent = mk === 'crypto' ? 'harga via WebSocket' : S.bn.futWs ? 'harga via WebSocket' : 'diperbarui tiap 15 dtk';
 }
@@ -479,7 +479,7 @@ async function openCex(route, sym) {
     <div class="panel"><div class="ph"><h2>Statistik &amp; proyeksi Monte Carlo</h2></div><div id="statBox" class="mute">Menunggu candle…</div></div>
     <div class="panel"><div class="ph"><h2>Support, resistance &amp; Fibonacci</h2></div><div id="lvlBox" class="mute">Menunggu candle…</div></div>
   </div></div>`;
-  try { t.tk = await cexTicker(t); } catch { $('#tokenRoot').innerHTML = '<div class="panel empty">Pasar ini tidak ditemukan atau tidak bisa dimuat dari jaringan Anda.</div>'; return; }
+  try { t.tk = await cexTicker(t); } catch { $('#tokenRoot').innerHTML = `<div class="panel empty"><p>${m === 'fut' ? 'Data Binance Futures tidak bisa dimuat dari jaringan Anda (server www.binance.com / fapi.binance.com tidak terjangkau, biasanya karena diblokir operator internet).' : 'Pasar ini tidak ditemukan atau tidak bisa dimuat dari jaringan Anda.'}</p><div class="row" style="justify-content:center;margin-top:10px"><a class="btn acc" href="#macro">Buka BTC · Gold · DXY</a><a class="btn" href="#binance">Kembali ke Pasar</a>${m === 'fut' && /^XAU/.test(sym) ? '<a class="btn" href="#token/hl/xyz:GOLD">Emas via Hyperliquid</a>' : ''}</div></div>`; return; }
   if (t !== S.token) return;
   t.price = +t.tk.lastPrice; renderCexHead(); buildChart(); loadCandles(true);
   const row = S.bn.rows.get(key) || mrow(key, { m, s: sym, b: base, name: base, price: t.price, cls: m === 'spot' ? 'crypto' : 'fut' });
@@ -984,7 +984,13 @@ async function dxyKlines(tf) {
     return { t: x.t, o: dxyOf(x.o, y.o, z.o, c), h: dxyOf(x.l, y.h, z.l, c), l: dxyOf(x.h, y.l, z.h, c), c: dxyOf(x.c, y.c, z.c, c), v: 0 };
   });
 }
-const MXK = { btc: tf => API.bnKlines('BTCUSDT', tf, 300), gold: tf => API.fKlines('XAUUSDT', tf, 300), dxy: dxyKlines };
+/* gold: Binance Futures XAUUSDT; if this network cannot reach Binance Futures, Hyperliquid's GOLD perp (same spot-gold price) */
+async function goldKlines(tf) {
+  if (MX.goldMode !== 'hl') { try { const k = await API.fKlines('XAUUSDT', tf, 300); MX.goldMode = 'bn'; return k; } catch { MX.goldMode = 'hl'; } }
+  return API.hlKlines('xyz:GOLD', tf, 300);
+}
+const goldInfo = () => MX.goldMode === 'hl' ? { sym: 'GOLD/USD perp', src: 'Hyperliquid (Binance Futures tidak terjangkau dari jaringan Anda)', go: 'hl/xyz:GOLD' } : { sym: 'XAU/USDT perp', src: 'Binance Futures TradFi', go: 'bfut/XAUUSDT' };
+const MXK = { btc: tf => API.bnKlines('BTCUSDT', tf, 300), gold: goldKlines, dxy: dxyKlines };
 async function mxLoad() {
   const tf = MX.tf;
   await Promise.all(Object.keys(MXK).map(async id => {
@@ -1027,10 +1033,10 @@ function mxLive() {
   btcWs();
   let goldWs = false;
   try { const ws = new WebSocket('wss://fstream.binance.com/ws/xauusdt@aggTrade'); ws.onmessage = e => { goldWs = true; MX.goldSrc = 'WebSocket'; upd('gold', +JSON.parse(e.data).p); }; } catch { }
-  setInterval(async () => { if (goldWs || document.hidden) return; try { const d = await API.get('https://www.binance.com/fapi/v1/ticker/price?symbol=XAUUSDT', 1500); MX.goldSrc = 'tiap 2 dtk'; upd('gold', +d.price); } catch { } }, 2000);
+  setInterval(async () => { if (goldWs || document.hidden || MX.goldMode === 'hl') return; try { const d = await API.fPrice('XAUUSDT'); MX.goldSrc = 'tiap 2 dtk'; upd('gold', +d.price); } catch { MX.goldMode = 'hl'; } }, 2000);
   setInterval(async () => {
-    if (document.hidden || !MX.ecb) return;
-    try { const m = await API.hlMids('xyz'); const e = +m['xyz:EUR'], j = +m['xyz:JPY'], g = +m['xyz:GBP']; if (e && j && g) { MX.fx = { e, j, g }; upd('dxy', dxyOf(e, j, g, MX.ecb)); } } catch { }
+    if (document.hidden) return; if (!MX.ecb) { mxEcb().catch(() => { }); return; }
+    try { const m = await API.hlMids('xyz'); const e = +m['xyz:EUR'], j = +m['xyz:JPY'], g = +m['xyz:GBP']; if (e && j && g) { MX.fx = { e, j, g }; upd('dxy', dxyOf(e, j, g, MX.ecb)); } if (MX.goldMode === 'hl' && +m['xyz:GOLD']) { MX.goldSrc = 'tiap 3 dtk'; upd('gold', +m['xyz:GOLD']); } } catch { }
   }, 3000);
   setInterval(() => { if (!document.hidden && curView() === 'macro') mxLoad(); }, 60000);
 }
@@ -1086,10 +1092,10 @@ function mxRead(cr) {
   return out;
 }
 function mxCard(id) {
-  const o = MX.i[id], I = MI[id], ch24 = o.ref ? (o.price / o.ref - 1) * 100 : null, ch7 = o.ref7 ? (o.price / o.ref7 - 1) * 100 : null;
+  const o = MX.i[id], I = id === 'gold' ? { ...MI.gold, ...goldInfo() } : MI[id], ch24 = o.ref ? (o.price / o.ref - 1) * 100 : null, ch7 = o.ref7 ? (o.price / o.ref7 - 1) * 100 : null;
   const fl = o.prev ? (o.price > o.prev ? 'up' : o.price < o.prev ? 'dn' : '') : '';
   const tr = trendTxt(o.trend), t = o.tech;
-  const extra = id === 'gold' ? `PAXG spot $${fmtP(S.bn.rows.get('PAXGUSDT')?.price)} · harga ${esc(MX.goldSrc || 'live')}` : id === 'dxy' ? (MX.fx ? `EUR ${MX.fx.e.toFixed(4)} · JPY ${MX.fx.j.toFixed(2)} · GBP ${MX.fx.g.toFixed(4)}` : 'Memuat komponen…') : `Volume 24j ${fmtU(S.bn.rows.get('BTCUSDT')?.qv)}`;
+  const extra = id === 'gold' ? `${S.bn.rows.get('PAXGUSDT')?.price ? `PAXG spot $${fmtP(S.bn.rows.get('PAXGUSDT').price)} · ` : ''}harga ${esc(MX.goldSrc || 'live')}` : id === 'dxy' ? (MX.fx ? `EUR ${MX.fx.e.toFixed(4)} · JPY ${MX.fx.j.toFixed(2)} · GBP ${MX.fx.g.toFixed(4)}` : 'Memuat komponen…') : `Volume 24j ${fmtU(S.bn.rows.get('BTCUSDT')?.qv)}`;
   return `<div class="ph"><div><h2 style="display:flex;gap:8px;align-items:center"><i style="width:10px;height:10px;border-radius:50%;background:${I.color};display:inline-block"></i>${I.name} <small class="mute" style="font-weight:400">${I.sym}</small></h2><small class="mute">${I.src}</small></div>${t ? `<span class="sig ${t.rating >= 75 ? 'sbuy' : t.rating >= 58 ? 'buy' : t.rating > 42 ? 'neutral' : t.rating > 25 ? 'caution' : 'avoid'}">${t.label}</span>` : ''}</div>
     <div class="mxp"><b class="${fl}">${id === 'dxy' ? '' : '$'}${o.price ? fmtP(o.price) : '…'}</b><span>24j ${pct(ch24, 2)}</span><span>7 hari ${pct(ch7, 2)}</span></div>
     <small class="mute">${extra}</small>
