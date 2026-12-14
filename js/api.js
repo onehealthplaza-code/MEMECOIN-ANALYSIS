@@ -142,6 +142,7 @@ const API = (() => {
   }
   const HTF = { '1m': 6e4, '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5 };
   const hlKlines = (coin, tf, limit = 300) => { const end = Date.now(); return post({ type: 'candleSnapshot', req: { coin, interval: tf, startTime: end - HTF[tf] * limit, endTime: end } }, 5000).then(a => a.map(x => ({ t: x.t / 1000, o: +x.o, h: +x.h, l: +x.l, c: +x.c, v: +x.v * +x.c }))); };
+  const hlMids = dex => post({ type: 'allMids', dex }, 1500);
   const hlBook = coin => post({ type: 'l2Book', coin }, 2000).then(b => ({ bids: b.levels[0].map(l => [l.px, l.sz]), asks: b.levels[1].map(l => [l.px, l.sz]) }));
   const hlTrades = coin => post({ type: 'recentTrades', coin }, 1500);
   /* Forex reference rates (European Central Bank, daily, via Frankfurter) */
@@ -152,5 +153,5 @@ const API = (() => {
     return Object.entries(d.rates).map(([day, r]) => ({ t: Date.parse(day) / 1000, r }));
   }
   const fxNames = () => get(`${FX}/currencies`, 864e5);
-  return { bnSpot, bnAlpha, bnKlines, bnDepth, bnTicker, bnFutures, fInfo, fTicker, fPremium, fKlines, fDepth, fTrades, hlMarkets, hlKlines, hlBook, hlTrades, fxSeries, fxNames, get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
+  return { bnSpot, bnAlpha, bnKlines, bnDepth, bnTicker, bnFutures, fInfo, fTicker, fPremium, fKlines, fDepth, fTrades, hlMarkets, hlMids, hlKlines, hlBook, hlTrades, fxSeries, fxNames, get, stats, discovery, gtPools, tokensPairs, search, pair, ohlcv, trades, security, GT_NET, DS_NET };
 })();
