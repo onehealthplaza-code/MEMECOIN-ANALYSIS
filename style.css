@@ -212,3 +212,7 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px;border-to
 .mxt{width:100%;border-collapse:collapse;font-family:var(--mono);text-align:center}.mxt th,.mxt td{padding:10px 6px;border:1px solid var(--line)}.mxt th{color:var(--mute);font-weight:500}
 @media(max-width:1000px){.mxg,.mxg2{grid-template-columns:minmax(0,1fr)}}
 #v-macro a.btn{text-decoration:none}
+.mxbar{display:flex;gap:8px;overflow-x:auto;padding:8px 24px;border-bottom:1px solid var(--line);scrollbar-width:none}.mxbar::-webkit-scrollbar{display:none}
+.mxbar a{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);text-decoration:none;font-size:13px}
+.mxbar a.on{border-color:#ff5a3688;background:#ff5a3610}.mxbar a b{font-weight:600}.mxbar .num{font-family:var(--mono)}.mxbar .num.up{color:var(--up)}.mxbar .num.dn{color:var(--dn)}.mxbar .sig{font-size:11px;padding:2px 8px}
+@media(max-width:700px){.mxbar{padding:8px 12px}}

@@ -121,7 +121,7 @@ function detect(prev, r) {
     if (prev.sc.risk < 80 && r.sc.risk >= 80) pushSig(r, 'risk', '!', 'Risiko melonjak ke zona bahaya', r.sc.why.filter(w => w[0] === 'bad').map(w => w[1]).slice(0, 2).join(' · '));
   }
 }
-const TGI = { score: '⭐', vol: '⚡', new: '🆕', buy: '🟢', pump: '🚀', dump: '🔻', risk: '⚠️', smart: '🧠', alert: '🔔' };
+const TGI = { macro: '🌐', score: '⭐', vol: '⚡', new: '🆕', buy: '🟢', pump: '🚀', dump: '🔻', risk: '⚠️', smart: '🧠', alert: '🔔' };
 function tgMsg(row, icon, title, detail) {
   const p = row.pair, sc = row.sc;
   return `${icon} <b>${esc(p.baseToken.symbol)}</b> · ${esc(p.chainId)}\n<b>${esc(title)}</b>\n${esc(detail)}\n\n💲 $${fmtP(p.priceUsd)} · 5m ${n(p.priceChange?.m5).toFixed(1)}% · 1j ${n(p.priceChange?.h1).toFixed(1)}%\n💧 Liq ${fmtU(p.liquidity?.usd)} · MC ${fmtU(p.marketCap || p.fdv)} · Vol 24j ${fmtU(p.volume?.h24)}\n📊 Skor ${sc.total} (${sc.sig[0]}) · Risiko ${sc.risk}${S.alpha.get(row.k)?.spot ? `\n🟡 Ada di Binance Spot (${esc(S.alpha.get(row.k).cex)}/USDT)` : S.alpha.get(row.k)?.alpha ? '\n🟡 Bisa dibeli via Binance Alpha' : ''}\n<code>${esc(p.baseToken.address)}</code>\n<a href="${esc(APP)}#token/${esc(p.chainId)}/${esc(p.pairAddress)}">Analisis MemeScope</a> · <a href="${esc(p.url)}">DexScreener</a>`;
@@ -131,11 +131,11 @@ function tgSig(row, type, title, detail) {
   if (TG.cfg.watchOnly && type !== 'smart' && !isWatched(row.k)) return;
   TG.send(tgMsg(row, TGI[type] || '📈', title, detail));
 }
-const SIGTYPE = { all: 'Semua', score: 'Skor', vol: 'Volume', new: 'Pair baru', buy: 'Tekanan beli', pump: 'Breakout', dump: 'Dump', risk: 'Risiko', smart: 'Smart money' };
-const icCls = t => ({ score: 'hot', vol: 'hot', new: 'new', buy: 'up', pump: 'up', dump: 'dn', risk: 'dn', smart: 'smart' }[t]);
+const SIGTYPE = { all: 'Semua', score: 'Skor', vol: 'Volume', new: 'Pair baru', buy: 'Tekanan beli', pump: 'Breakout', dump: 'Dump', risk: 'Risiko', smart: 'Smart money', macro: 'Makro' };
+const icCls = t => ({ score: 'hot', vol: 'hot', new: 'new', buy: 'up', pump: 'up', dump: 'dn', risk: 'dn', smart: 'smart', macro: 'smart' }[t]);
 function feedHTML(list) {
   if (!list.length) return `<div class="empty">Belum ada sinyal. Radar sedang memantau ${S.rows.size} token…</div>`;
-  return list.map(e => `<div class="ev" data-go="${esc(e.chain)}/${esc(e.pair)}" role="button" tabindex="0"><span class="ic ${icCls(e.type)}">${e.ic}</span><p><b>${esc(e.sym)}</b> <span class="ch">${esc(e.lbl || e.chain)}</span> ${esc(e.title)}<span class="d">${esc(e.detail)}</span></p><time data-t="${e.t}">${ago(e.t)}</time></div>`).join('');
+  return list.map(e => `<div class="ev" ${e.chain === 'mx' ? `data-hash="${e.pair === 'reg' ? 'macro' : esc(e.pair)}"` : `data-go="${esc(e.chain)}/${esc(e.pair)}"`} role="button" tabindex="0"><span class="ic ${icCls(e.type)}">${e.ic}</span><p><b>${esc(e.sym)}</b> <span class="ch">${esc(e.lbl || e.chain)}</span> ${esc(e.title)}<span class="d">${esc(e.detail)}</span></p><time data-t="${e.t}">${ago(e.t)}</time></div>`).join('');
 }
 
 /* ───────── smart money ───────── */
@@ -958,9 +958,10 @@ async function doSearch(q) {
   box.innerHTML = '<div class="empty">Mencari…</div>'; box.classList.add('on');
   try {
     const ps = (await API.search(q)).sort((a, b) => n(b.liquidity?.usd) - n(a.liquidity?.usd)).slice(0, 12);
+    const qi = q.toLowerCase(), inst = [['btc', /^(btc|bitc)/, '₿ Bitcoin (BTC)', 'Halaman analisis BTC'], ['gold', /^(gold|emas|xau|paxg)/, '🥇 Emas (Gold / XAU)', 'Halaman analisis emas'], ['dxy', /^(dxy|dolar|dollar|indeks dolar)/, '$ Indeks Dolar AS (DXY)', 'Halaman analisis DXY'], ['macro', /^(makro|macro|risk)/, 'Makro: BTC · Emas · DXY', 'Korelasi & rezim pasar']].filter(x => x[1].test(qi));
     const bq = q.toUpperCase(), bn = [...S.bn.rows.values()].filter(r => r.cls !== 'stable' && (r.b.toUpperCase().startsWith(bq) || r.b.toUpperCase().endsWith('/' + bq) || (r.name || '').toUpperCase().includes(bq))).sort((a, b) => (onBinance(b) - onBinance(a)) || n(b.qv) - n(a.qv)).slice(0, 6);
     const al = S.bn.alpha.filter(x => !x.offline && !x.listingCex && (x.symbol.toUpperCase().startsWith(bq) || x.name.toUpperCase().includes(bq))).slice(0, 3);
-    box.innerHTML = bn.map(r => `<button data-go="${esc(rowRoute(r))}"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(r.b.replace(/^USD\//, '').slice(0, 2))}</span><span style="flex:1"><b>${esc(r.b)}</b><span class="tag ${r.m === 'hl' ? 'hl' : r.m === 'fx' ? 'fx' : 'bn'}">${MK[r.m].tag}</span><br><small class="mute">${esc(r.name)}</small></span><span class="num" style="text-align:right">${r.m === 'fx' ? '' : '$'}${fmtP(r.price)}<br><small>${pct(r.ch24, 2)}</small></span></button>`).join('') + al.map(x => `<button data-ca="${esc(BCH[x.chainName] || '')}|${esc(x.contractAddress)}">${avatar(x.iconUrl, x.symbol)}<span style="flex:1"><b>${esc(x.symbol)}</b><span class="tag bn">BINANCE ALPHA</span><span class="ch">${esc(x.chainName)}</span><br><small class="mute">${esc(x.name)}</small></span><span class="num" style="text-align:right">$${fmtP(x.price)}<br><small>${pct(x.percentChange24h, 2)}</small></span></button>`).join('') + (ps.length ? ps.map(p => `<button data-go="${esc(p.chainId)}/${esc(p.pairAddress)}">${avatar(p.info?.imageUrl, p.baseToken.symbol)}<span style="flex:1"><b>${esc(p.baseToken.symbol)}</b> <span class="mute">/${esc(p.quoteToken.symbol)}</span><span class="ch">${esc(p.chainId)}</span><br><small class="mute">${esc(p.baseToken.name)} · ${esc(p.dexId)}</small></span><span class="num" style="text-align:right">$${fmtP(p.priceUsd)}<br><small class="mute">liq ${fmtU(p.liquidity?.usd)} · ${pct(p.priceChange?.h24, 0)}</small></span></button>`).join('') : (bn.length || al.length ? '' : '<div class="empty">Tidak ditemukan di Binance maupun DEX. Coba alamat kontrak.</div>'));
+    box.innerHTML = inst.map(([id, , l, d]) => `<button data-hash="${id}"><span class="av" style="background:#4c8dff22;color:#8fb0ff">${id === 'btc' ? '₿' : id === 'gold' ? 'Au' : id === 'dxy' ? '$' : '◎'}</span><span style="flex:1"><b>${l}</b><br><small class="mute">${d} · live</small></span><span class="num" style="text-align:right">${MX.i[id]?.price ? (id === 'dxy' ? '' : '$') + fmtP(MX.i[id].price) : ''}</span></button>`).join('') + bn.map(r => `<button data-go="${esc(rowRoute(r))}"><span class="av" style="background:#f0b90b22;color:#f0b90b">${esc(r.b.replace(/^USD\//, '').slice(0, 2))}</span><span style="flex:1"><b>${esc(r.b)}</b><span class="tag ${r.m === 'hl' ? 'hl' : r.m === 'fx' ? 'fx' : 'bn'}">${MK[r.m].tag}</span><br><small class="mute">${esc(r.name)}</small></span><span class="num" style="text-align:right">${r.m === 'fx' ? '' : '$'}${fmtP(r.price)}<br><small>${pct(r.ch24, 2)}</small></span></button>`).join('') + al.map(x => `<button data-ca="${esc(BCH[x.chainName] || '')}|${esc(x.contractAddress)}">${avatar(x.iconUrl, x.symbol)}<span style="flex:1"><b>${esc(x.symbol)}</b><span class="tag bn">BINANCE ALPHA</span><span class="ch">${esc(x.chainName)}</span><br><small class="mute">${esc(x.name)}</small></span><span class="num" style="text-align:right">$${fmtP(x.price)}<br><small>${pct(x.percentChange24h, 2)}</small></span></button>`).join('') + (ps.length ? ps.map(p => `<button data-go="${esc(p.chainId)}/${esc(p.pairAddress)}">${avatar(p.info?.imageUrl, p.baseToken.symbol)}<span style="flex:1"><b>${esc(p.baseToken.symbol)}</b> <span class="mute">/${esc(p.quoteToken.symbol)}</span><span class="ch">${esc(p.chainId)}</span><br><small class="mute">${esc(p.baseToken.name)} · ${esc(p.dexId)}</small></span><span class="num" style="text-align:right">$${fmtP(p.priceUsd)}<br><small class="mute">liq ${fmtU(p.liquidity?.usd)} · ${pct(p.priceChange?.h24, 0)}</small></span></button>`).join('') : (bn.length || al.length || inst.length ? '' : '<div class="empty">Tidak ditemukan di Binance maupun DEX. Coba alamat kontrak.</div>'));
   } catch { box.innerHTML = '<div class="empty">Pencarian gagal, coba lagi.</div>'; }
 }
 
@@ -980,7 +981,7 @@ const METHOD = [
   ['12 · Alert Telegram', '<p>Dari web: sinyal & alert dikirim lewat Bot API Telegram selama tab terbuka (token disimpan di browser). Untuk 24 jam: bot Node.js di folder <code>bot/</code> berjalan di GitHub Actions tiap ±5 menit memakai mesin skor yang sama, tanpa server.</p>'],
   ['13 · Binance', '<p><b>Tab Binance</b>: semua pair USDT di Binance Spot (±400 aset kripto, dikelompokkan memakai tag resmi Binance: Meme, AI, Layer 1/2, DeFi, dll; stablecoin & saham token dipisah) plus seluruh token Binance Alpha. Skor dihitung bergiliran, koin yang sedang tampil didahulukan. Harga lewat WebSocket Binance (per detik); tiap 60 detik candle 1 jam dihitung ulang: perubahan 1j/4j, volume relatif (laju jam ini ÷ rata-rata 24 jam), porsi beli taker 3 jam, RSI, EMA20/50, rating 14 indikator. <code>Skor = 35% momentum + 20% volume + 30% teknikal + 15% tren</code>.</p><p>Halaman koin Binance: order book ±1%/±2% (imbalance, spread, tembok beli/jual), transaksi live + order besar + CVD, data futures (funding, open interest, long/short top trader) jika tersedia di wilayah Anda.</p><p><b>Label di radar DEX</b>: BINANCE = sudah listing di Binance Spot; ALPHA = bisa dibeli lewat Binance Alpha. Dicocokkan lewat alamat kontrak resmi dari Binance, bukan nama.</p>'],
   ['14 · Saham, komoditas, forex & futures', '<p><b>Binance Futures</b> (USDⓈ-M): semua kontrak perpetual kripto, plus kontrak <b>TradFi</b>: saham AS, Hong Kong, Korea, Taiwan, China, pra-IPO, emas, perak, platinum, paladium, tembaga, minyak WTI/Brent, gas alam, USD/BRL dan ETF (QQQ, SPY, SOXL, …). Daftar kontrak, harga, funding dan candle diambil dari API publik Binance; skornya memakai rumus yang sama dengan koin Spot, tapi ambang breakout lebih rendah (2,5%) karena aset tradisional bergerak lebih pelan.</p><p><b>Bukan di Binance</b> (untuk pembanding): indeks, EUR/JPY/GBP dan saham lain dari pasar perpetual Hyperliquid, serta 30 kurs referensi harian Bank Sentral Eropa (termasuk USD/IDR) dengan analisis teknikal harian. Aset yang sudah ada di Binance tidak ditampilkan dua kali.</p><p>Catatan: kontrak TradFi meniru harga aset asli tanpa memberi kepemilikan. Saham ramai hanya saat jam bursa; futures memakai leverage.</p>'],
-  ['15 · BTC · Emas · DXY', '<p>BTC dari WebSocket Binance Spot (per transaksi), emas dari kontrak XAUUSDT Binance Futures (WebSocket, atau tiap 2 detik bila diblokir), DXY dihitung tiap 3 detik dengan rumus resmi ICE: <code>50,14348112 × EURUSD^−0,576 × USDJPY^0,136 × GBPUSD^−0,119 × USDCAD^0,091 × USDSEK^0,042 × USDCHF^0,036</code>. EUR, JPY, GBP live dari Hyperliquid; CAD, SEK, CHF dari kurs harian ECB.</p><p>Per instrumen: tren EMA20/50, RSI, rating 14 indikator, ATR, posisi dalam range 120 candle. Korelasi Pearson dari log-return 100 candle terakhir. Rezim: <b>Risk-on</b> (BTC naik, DXY turun), <b>Risk-off</b> (DXY naik, BTC turun), <b>Safe haven</b> (emas naik, BTC turun), <b>Debasement</b> (BTC & emas naik, DXY turun).</p>'],
+  ['15 · BTC · Emas · DXY', '<p>BTC dari WebSocket Binance Spot (per transaksi), emas dari kontrak XAUUSDT Binance Futures (WebSocket, atau tiap 2 detik bila diblokir), DXY dihitung tiap 3 detik dengan rumus resmi ICE: <code>50,14348112 × EURUSD^−0,576 × USDJPY^0,136 × GBPUSD^−0,119 × USDCAD^0,091 × USDSEK^0,042 × USDCHF^0,036</code>. EUR, JPY, GBP live dari Hyperliquid; CAD, SEK, CHF dari kurs harian ECB.</p><p>Per instrumen: tren EMA20/50, RSI, rating 14 indikator, ATR, posisi dalam range 120 candle. Korelasi Pearson dari log-return 100 candle terakhir. Bar BTC · Gold · DXY tampil di atas semua halaman. Sinyal makro (rezim berubah, atau BTC/emas/DXY menembus EMA50) masuk ke tab Sinyal dan Telegram, maksimal 1× per jam per kejadian. Rezim: <b>Risk-on</b> (BTC naik, DXY turun), <b>Risk-off</b> (DXY naik, BTC turun), <b>Safe haven</b> (emas naik, BTC turun), <b>Debasement</b> (BTC & emas naik, DXY turun).</p>'],
   ['Batasan', '<p>Semua data berasal dari API publik gratis dan dapat tertunda beberapa detik. Skor adalah alat penyaring, bukan rekomendasi investasi. Meme coin bisa kehilangan 100% nilainya dalam hitungan menit.</p>']
 ];
 $('#methodBox').innerHTML = METHOD.map(([h, b]) => `<div class="panel"><h2 style="margin-bottom:8px">${h}</h2>${b}</div>`).join('');
@@ -1027,7 +1028,7 @@ async function mxLoad() {
   }));
   // 24h reference prices from 1h candles (independent of the chart timeframe)
   await Promise.all(Object.keys(MXK).map(async id => { const o = MX.i[id]; if (o.ref && Date.now() - o.refT < 3e5) return; try { const k = MX.tf === '1h' && o.k ? o.k : await MXK[id]('1h'); o.k1 = k; o.ref = k.at(-25)?.c; o.ref7 = k.at(-169)?.c; o.refT = Date.now(); } catch { } }));
-  renderMacro(true);
+  mxSignals(); renderMxBar(); if (curView() === 'macro') renderMacro(true);
 }
 function mxAnalyse(id) {
   const o = MX.i[id], k = o.k; if (!k?.length) return;
@@ -1055,7 +1056,7 @@ function mxCorr(N = 100) {
 /* live feeds */
 function mxLive() {
   if (MX.on) return; MX.on = true;
-  const fl = (() => { let p = false; return () => { if (p) return; p = true; setTimeout(() => { p = false; if (curView() === 'macro') renderMacro(false); }, 700); }; })();
+  const fl = (() => { let p = false; return () => { if (p) return; p = true; setTimeout(() => { p = false; renderMxBar(); if (curView() === 'macro') renderMacro(false); }, 700); }; })();
   const upd = (id, price) => { const o = MX.i[id]; if (!price) return; o.prev = o.price; o.price = price; o.ts = Date.now(); const l = o.k?.at(-1); if (l) { const step = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 }[MX.tf]; if (Date.now() / 1000 >= l.t + step) o.k.push({ t: l.t + step, o: l.c, h: price, l: price, c: price, v: 0 }); else { l.c = price; l.h = Math.max(l.h, price); l.l = Math.min(l.l, price); } } fl(); };
   const btcWs = () => { try { const ws = new WebSocket('wss://data-stream.binance.vision/ws/btcusdt@aggTrade'); ws.onmessage = e => upd('btc', +JSON.parse(e.data).p); ws.onclose = () => setTimeout(btcWs, 4000); } catch { } };
   btcWs();
@@ -1066,7 +1067,7 @@ function mxLive() {
     if (document.hidden) return; if (!MX.ecb) { mxEcb().catch(() => { }); return; }
     try { const m = await API.hlMids('xyz'); const e = +m['xyz:EUR'], j = +m['xyz:JPY'], g = +m['xyz:GBP']; if (e && j && g) { MX.fx = { e, j, g }; upd('dxy', dxyOf(e, j, g, MX.ecb)); } if (MX.goldMode === 'hl' && +m['xyz:GOLD']) { MX.goldSrc = 'tiap 3 dtk'; upd('gold', +m['xyz:GOLD']); } } catch { }
   }, 3000);
-  setInterval(() => { if (!document.hidden && curView() === 'macro') mxLoad(); }, 60000);
+  setInterval(() => { if (!document.hidden) mxLoad(); }, 60000);
 }
 /* charts */
 function mxCharts() {
@@ -1162,6 +1163,34 @@ function renderMacro(full) {
   $('#mxRead').innerHTML = rd.length ? rd.map(([c, w]) => c === 'reg' ? `<li class="mid"><b>${esc(w[0])}:</b> ${esc(w[2])}</li>` : `<li class="${c}">${esc(w)}</li>`).join('') : '<li class="mid">Memuat data ketiga instrumen…</li>';
   $('#mxInfo').textContent = `BTC & emas live per detik · DXY tiap 3 dtk · analisis ${MX.tf}`;
 }
+/* ── integration: live bar on every page, macro signals into the feed + Telegram ── */
+const mxRegime = () => { const r = mxRead(MX.cr || mxCorr()).find(x => x[0] === 'reg'); return r ? r[1] : null; };
+function renderMxBar() {
+  const box = $('#mxBar'); if (!box) return; const reg = mxRegime(), v = curView();
+  const item = (id, lbl) => { const o = MX.i[id], ch = o.ref ? (o.price / o.ref - 1) * 100 : null, t = o.tech;
+    return `<a href="#${id}" class="${v === id ? 'on' : ''}"><b>${lbl}</b><span class="num ${o.prev ? (o.price > o.prev ? 'up' : o.price < o.prev ? 'dn' : '') : ''}">${o.price ? (id === 'dxy' ? '' : '$') + fmtP(o.price) : '…'}</span>${pct(ch, 2)}${t ? `<span class="sig ${t.rating >= 75 ? 'sbuy' : t.rating >= 58 ? 'buy' : t.rating > 42 ? 'neutral' : t.rating > 25 ? 'caution' : 'avoid'}">${t.label}</span>` : ''}</a>`; };
+  box.innerHTML = item('btc', '₿ BTC') + item('gold', '🥇 Gold') + item('dxy', '$ DXY') + `<a href="#macro" class="reg ${v === 'macro' ? 'on' : ''}"><b>Rezim</b>${reg ? `<span class="sig ${reg[1]}">${reg[0]}</span>` : '<span class="mute">menghitung…</span>'}</a>`;
+}
+const MXN = { btc: 'BTC', gold: 'Emas', dxy: 'DXY' };
+function mxPush(type, id, title, detail) {
+  const sid = 'mx:' + id + title; if (Date.now() - (S.lastSig[sid] || 0) < 36e5) return; S.lastSig[sid] = Date.now();
+  S.feed.unshift({ k: 'mx:' + id, chain: 'mx', lbl: 'makro', cexF: true, pair: id, sym: MXN[id] || 'Makro', type, ic: type === 'macro' ? '◎' : type === 'pump' ? '▲' : '▼', title, detail, t: Date.now() }); S.feed.length = Math.min(S.feed.length, 200);
+  renderAll();
+  const B = MX.i.btc, G = MX.i.gold, D = MX.i.dxy;
+  if (TG.ready() && TG.cfg.types[type] !== false) TG.send(`${TGI[type] || '🌐'} <b>${esc(MXN[id] || 'Makro')}</b> · BTC·Gold·DXY\n<b>${esc(title)}</b>\n${esc(detail)}\n\n₿ BTC $${fmtP(B.price)} · 🥇 Emas $${fmtP(G.price)} · $ DXY ${fmtP(D.price)}\n<a href="${esc(APP)}#${id === 'reg' ? 'macro' : id}">Analisis MemeScope</a>`);
+}
+function mxSignals() {
+  const reg = mxRegime(); if (!reg) return; const st = MX.sig ||= {};
+  if (st.tf && st.tf !== MX.tf) { MX.sig = { tf: MX.tf }; return; }   // timeframe changed: re-baseline, no alerts
+  st.tf = MX.tf;
+  if (st.reg && st.reg !== reg[0]) mxPush('macro', 'reg', `Rezim pasar berubah: ${st.reg} → ${reg[0]}`, reg[2]);
+  st.reg = reg[0];
+  ['btc', 'gold', 'dxy'].forEach(id => {
+    const o = MX.i[id]; if (o.trend == null) return; const prev = st[id];
+    if (prev != null && Math.sign(prev) !== Math.sign(o.trend)) mxPush(o.trend > 0 ? 'pump' : 'dump', id, `${MXN[id]} berbalik ${o.trend > 0 ? 'naik: tembus ke atas' : 'turun: jatuh ke bawah'} EMA50 (${MX.tf})`, id === 'dxy' ? (o.trend > 0 ? 'Dolar menguat: waspada tekanan ke emas & kripto.' : 'Dolar melemah: biasanya mendukung emas & kripto.') : `RSI ${n(o.rsi).toFixed(0)} · teknikal ${o.tech?.label || '—'}`);
+    st[id] = o.trend;
+  });
+}
 function openMacro() { mxLive(); if (!MX.i.btc.k || MX.loadedTf !== MX.tf) { MX.loadedTf = MX.tf; mxLoad(); } renderMacro(false); }
 
 /* ───────── routing ───────── */
@@ -1174,12 +1203,13 @@ function route() {
   if (ins) { if (!S.token || S.token.mx !== v) openToken('mx', v); else setTimeout(() => [T.c, T.r, T.m].forEach(x => x?.timeScale()), 0); }
   else if (v === 'token') { const [, c, ...pp] = h.split('/'), p = pp.join('/'); if (c && p && (!S.token || S.token.pairAddr !== p)) openToken(c, p); else if (S.token) setTimeout(() => [T.c, T.r, T.m].forEach(x => x?.timeScale()), 0); }
   else { document.title = 'MemeScope — Analisis Meme Coin Real-time'; if (S.token?.cex) { try { S.cexWs?.close(); } catch { } clearInterval(S.bookTimer); clearInterval(S.futTimer); clearInterval(S.candleTimer); clearInterval(S.mxTimer); S.token = null; $('#tokenTab').hidden = true; } }
-  renderAll(); window.scrollTo(0, 0);
+  renderAll(); renderMxBar(); window.scrollTo(0, 0);
 }
 const go = s => { const [c, ...pp] = s.split('/'), p = pp.join('/'); location.hash = `token/${c}/${p}`; $('#sres').classList.remove('on'); };
 
 /* ───────── events ───────── */
 document.addEventListener('click', e => {
+  const dh = e.target.closest('[data-hash]'); if (dh && !e.target.closest('a')) { location.hash = dh.dataset.hash; $('#sres').classList.remove('on'); return; }
   const mt = e.target.closest('[data-mtf]'); if (mt) { MX.tf = mt.dataset.mtf; store.set('mtf', MX.tf); openMacro(); return; }
   const bm = e.target.closest('[data-bmkt]'); if (bm) { S.bn.mkt = bm.dataset.bmkt; S.bn.cat = 'all'; store.set('bnmkt', S.bn.mkt); store.set('bncat', 'all'); renderBn(); return; }
   const bc = e.target.closest('[data-bcat]'); if (bc) { S.bn.cat = bc.dataset.bcat; store.set('bncat', S.bn.cat); renderBn(); return; }
@@ -1208,12 +1238,13 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
-  if (e.key === 'Enter' && e.target.matches('.ev,[data-go]')) go(e.target.dataset.go);
+  if (e.key === 'Enter' && e.target.matches('[data-hash]')) location.hash = e.target.dataset.hash;
+  else if (e.key === 'Enter' && e.target.matches('.ev,[data-go]')) go(e.target.dataset.go);
   if (e.key === 'Escape') $('#sres').classList.remove('on');
 });
 document.addEventListener('input', e => { if (e.target.id === 'slipIn') slip(); });
 $('#q').addEventListener('input', e => { clearTimeout(sTimer); sTimer = setTimeout(() => doSearch(e.target.value.trim()), 300); });
-$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { const b = $('#sres button'); if (b) go(b.dataset.go); } if (e.key === 'ArrowDown') { e.preventDefault(); $('#sres button')?.focus(); } });
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { const b = $('#sres button'); if (b?.dataset.hash) { location.hash = b.dataset.hash; $('#sres').classList.remove('on'); } else if (b) go(b.dataset.go); } if (e.key === 'ArrowDown') { e.preventDefault(); $('#sres button')?.focus(); } });
 $('#sres').addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); e.target.nextElementSibling?.focus(); } if (e.key === 'ArrowUp') { e.preventDefault(); (e.target.previousElementSibling || $('#q')).focus(); } });
 ['#fLiq', '#fAge', '#fSig'].forEach(s => $(s).addEventListener('change', renderRadar));
 $('#bnQ').addEventListener('input', () => renderBn()); $('#bnVol').addEventListener('change', () => renderBn());
@@ -1228,7 +1259,7 @@ $('#alertForm').addEventListener('submit', e => {
   if (!isWatched(k) && r) toggleWatch(r.chain, r.pair.baseToken.address, r.pair.pairAddress, r.pair.baseToken.symbol, r.pair.info?.imageUrl);
   store.set('alerts', S.alerts); $('#aVal').value = ''; renderAlerts(); toast('Alert ditambahkan.');
 });
-const TGT = { score: 'Strong Buy', vol: 'Lonjakan volume', new: 'Pair baru', buy: 'Gelombang beli', pump: 'Breakout', dump: 'Dump', risk: 'Risiko', smart: 'Smart money', alert: 'Alert harga' };
+const TGT = { macro: 'Makro BTC·Gold·DXY', score: 'Strong Buy', vol: 'Lonjakan volume', new: 'Pair baru', buy: 'Gelombang beli', pump: 'Breakout', dump: 'Dump', risk: 'Risiko', smart: 'Smart money', alert: 'Alert harga' };
 function renderTG() {
   if (!$('#tgToken')) return; const c = TG.cfg;
   if (document.activeElement !== $('#tgToken')) $('#tgToken').value = c.token; if (document.activeElement !== $('#tgChat')) $('#tgChat').value = c.chat;
@@ -1257,6 +1288,6 @@ window.addEventListener('hashchange', route);
 
 /* ───────── boot ───────── */
 chips(); ticker(); route();
-bnInit(); setInterval(loadAlpha, 6e5);
+bnInit(); setInterval(loadAlpha, 6e5); if (TG.cfg.types.macro == null) { TG.cfg.types.macro = true; TG.save(); } mxLive(); mxLoad(); renderMxBar();
 (async () => { await loadAlpha(); await discover(); await scan(); startLoops(); setInterval(smartScan, 25000); setTimeout(smartScan, 3000); S.discTimer = setInterval(async () => { if (!document.hidden) { await discover(); } }, 90000); })();
 }
